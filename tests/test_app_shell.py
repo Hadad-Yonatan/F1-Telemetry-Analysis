@@ -98,7 +98,9 @@ class AppShellTests(unittest.TestCase):
 
     def test_placeholders_are_truthful_and_contain_no_controls(self):
         analysis = self.client.get("/analysis").text
-        self.assertIn("not available here yet", analysis)
+        # Since Task 7 results open in the telemetry workspace; the page says so and still runs nothing.
+        self.assertIn("Each result opens in the telemetry workspace", analysis)
+        self.assertNotIn("not available here yet", analysis)
         self.assertIn("Nothing on this page runs an analysis.", analysis)
         # Settings hosts real controls since Task 9 (tests/test_app_settings.py).
         settings = self.client.get("/settings").text
