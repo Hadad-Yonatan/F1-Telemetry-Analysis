@@ -598,10 +598,7 @@
   chartStack.addEventListener("keydown", moveCursorByKey);
   motionMap?.addEventListener("keydown", moveCursorByKey);
 
-  regionList.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-region-index]");
-    if (!button) return;
-    const index = Number(button.dataset.regionIndex);
+  function showRegion(index) {
     const region = currentDocument().loss_regions[index];
     state.rangeStart = Math.max(distances[0], region.start_distance_m - 100);
     state.rangeEnd = Math.min(distances[distances.length - 1], region.end_distance_m + 100);
@@ -609,11 +606,10 @@
     state.selectedRegion = index;
     renderRegions();
     renderCharts();
-    chartStack.focus();
-  });
+  }
 
-  select.addEventListener("change", () => {
-    state.comparisonLap = Number(select.value);
+  function selectComparison(lap) {
+    state.comparisonLap = lap;
     state.rangeStart = distances[0];
     state.rangeEnd = distances[distances.length - 1];
     state.cursorIndex = 0;
@@ -622,7 +618,36 @@
     renderMotionSummary();
     renderRegions();
     renderCharts();
+  }
+
+  regionList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-region-index]");
+    if (!button) return;
+    showRegion(Number(button.dataset.regionIndex));
+    chartStack.focus();
   });
+
+  select.addEventListener("change", () => selectComparison(Number(select.value)));
+
+  // "#comparison=<lap>&region=<index>" shows that loss region's chart range, so a page
+  // that embeds this report can link to a region without any script access to it.
+  function showFragment() {
+    const match = /^#comparison=(\d{1,3})&region=(\d{1,4})$/.exec(window.location.hash);
+    if (!match) return;
+    const lap = Number(match[1]);
+    const index = Number(match[2]);
+    const comparison = comparisonDocuments.get(lap);
+    if (!comparison || index >= comparison.loss_regions.length) return;
+    if (lap !== state.comparisonLap) {
+      select.value = String(lap);
+      selectComparison(lap);
+    }
+    showRegion(index);
+    document.getElementById("charts-heading").scrollIntoView({ block: "start" });
+    // Clear the fragment so the same link works again after the view changes.
+    window.location.replace("#");
+  }
+  window.addEventListener("hashchange", showFragment);
 
   document.querySelectorAll(".channel-controls input").forEach((input) => {
     input.addEventListener("change", () => {
@@ -636,4 +661,5 @@
   renderMotionSummary();
   renderRegions();
   renderCharts();
+  showFragment();
 })();

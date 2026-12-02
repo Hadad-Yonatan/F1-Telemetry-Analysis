@@ -24,6 +24,7 @@
 <section class="workspace-facts" id="workspace-facts" aria-labelledby="workspace-laps-caption"
          data-reference-lap="{{ reference if reference is not none else '' }}"
          data-comparison-laps="{{ laps|map(attribute='number')|join(',') }}">
+  <div class="workspace-overview">
   <div class="scroll"><table class="workspace-laps">
     <caption id="workspace-laps-caption">Laps in this result</caption>
     <thead><tr><th scope="col">Lap</th><th scope="col" class="num">Official time</th><th scope="col" class="num">Official delta</th></tr></thead>
@@ -38,6 +39,23 @@
     {%- endfor %}
     </tbody>
   </table></div>
+  {%- set sector_count = (laps|map(attribute='sectors')|map('length')|max) if laps else 0 %}
+  {%- if sector_count %}
+  <div class="scroll"><table class="workspace-laps workspace-sectors stack-table" id="workspace-sectors">
+    <caption>Sector differences</caption>
+    <thead><tr><th scope="col">Lap</th>{% for number in range(1, sector_count + 1) %}<th scope="col" class="num">Sector {{ number }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {%- for lap in laps %}
+      <tr data-sector-lap="{{ lap.number }}"><th scope="row">Lap {{ lap.number }}</th>
+        {%- for number in range(sector_count) %}<td class="num mono" data-sector="{{ number + 1 }}" data-label="Sector {{ number + 1 }}">{{ lap.sectors[number] if number < lap.sectors|length else 'Unavailable' }}</td>{% endfor %}</tr>
+    {%- endfor %}
+    </tbody>
+  </table></div>
+  {%- endif %}
+  {%- if laps %}
+  <p class="fine workspace-key" id="workspace-key">Differences are against the reference lap from official lap and sector times: + is slower, − is faster.</p>
+  {%- endif %}
+  </div>
   <ul class="workspace-notes" aria-label="Data availability">
     {%- if motion is none %}
     <li id="workspace-motion">No motion data in this result: there is no track map, and positions are lap distance in metres.</li>
@@ -54,12 +72,19 @@
     {%- if not corners %}
     <li id="workspace-corners">No corner calibration for this track layout: loss regions are labelled by distance in metres.</li>
     {%- endif %}
-    {%- if not change_url %}
-    <li>This result is not linked to a verified recording in this app, so its laps can’t be changed here.</li>
+    {%- if capture_lookup == 'unavailable' %}
+    <li id="workspace-recording">The app’s recording list couldn’t be read, so this result’s recording isn’t shown and its laps can’t be changed here.</li>
+    {%- elif capture_lookup == 'not_found' %}
+    <li id="workspace-recording">This result is not linked to a verified recording in this app, so its laps can’t be changed here.</li>
+    {%- elif not change_url %}
+    <li id="workspace-recording">This result has no compared laps, so there is no lap selection to change.</li>
     {%- endif %}
   </ul>
 </section>
-<iframe class="report-frame workspace-frame" id="workspace-frame" title="Driver analysis report" sandbox="allow-scripts allow-downloads"
-        src="{{ url_for('artifact', bundle_id=session.bundle_id, name='report.html', embed=1) }}"></iframe>
+{% include "workspace_findings.html" %}
+<iframe class="report-frame workspace-frame" id="workspace-frame" name="workspace-report" title="Driver analysis report"
+        sandbox="allow-scripts allow-downloads" src="{{ frame_url }}"></iframe>
 <p class="fine workspace-hint">The report runs isolated from the app. Use Tab to move into it; arrow keys move the synchronized cursor on the charts and track map, and Escape resets the zoom.</p>
+{% include "workspace_evidence.html" %}
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='workspace.js') }}" defer></script>{% endblock %}

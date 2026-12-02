@@ -399,3 +399,53 @@ tbody th { overflow-wrap: break-word; min-width: 10rem; }
   .workspace-controls .btn { flex: 1 1 auto; }
   .workspace-laps th, .workspace-laps td { padding: .45rem .4rem; }
 }
+
+/* ---- Task 8: understandable evidence and findings. Overview, ranked loss regions and
+   progressively disclosed evidence above the report frame; values come from the backend. ---- */
+.workspace-key { margin: .35rem 0 0; }
+@media (min-width: 901px) {
+  .workspace-facts { grid-template-columns: minmax(0, 46rem) minmax(0, 1fr); }
+}
+.workspace-findings, .workspace-evidence { margin: 0 0 1.25rem; max-width: 60rem; }
+.workspace-findings h2, .workspace-evidence h2 { margin-bottom: .35rem; }
+.workspace-evidence { margin-top: 1.5rem; }
+.workspace-sectors { margin-top: .75rem; }
+.findings-intro { margin-top: 0; max-width: 70ch; }
+.findings-lap { margin-top: 1rem; }
+.findings-lap h3 { font-size: 1.125rem; margin: 0 0 .5rem; }
+.findings-lap__delta { color: var(--ink-2); font-weight: 400; margin-left: .35rem; }
+.findings-regions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; counter-reset: rank; }
+.findings-region { counter-increment: rank; position: relative; padding: .7rem .85rem .7rem 2.6rem; background: var(--plate); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.findings-region::before { content: counter(rank); position: absolute; left: .85rem; top: .7rem; font-weight: 700; color: var(--attention-ink); }
+.findings-region__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
+.findings-region__label { font-weight: 700; overflow-wrap: anywhere; }
+.findings-region__loss { color: var(--comparison); }
+.findings-region__meta { margin: .15rem 0 .5rem; color: var(--ink-2); font-size: .9375rem; }
+.findings-region__link { margin-right: .5rem; }
+.findings-details { margin-top: .5rem; }
+.findings-details > summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; font-weight: 700; }
+.findings-details > summary:focus-visible { outline: 2px solid var(--attention); outline-offset: 2px; }
+.workspace-evidence > .findings-details { padding: 0 .85rem .5rem; background: var(--plate); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.findings-table { margin: .35rem 0 .75rem; }
+.findings-table caption { text-align: left; font-weight: 700; padding: .35rem 0; }
+.findings-table th, .findings-table td { padding: .35rem .6rem; }
+.findings-missing { color: var(--ink-2); font-style: italic; font-family: inherit; white-space: normal; }
+.findings-none { color: var(--ink-2); }
+.findings-counts { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .25rem 0 .75rem; }
+.findings-counts div { display: flex; flex-direction: column; }
+.findings-counts dt { color: var(--ink-2); font-size: .875rem; }
+.findings-counts dd { margin: 0; font-size: 1.25rem; }
+@media (max-width: 640px) {
+  .findings-region { padding-left: 2.2rem; }
+  .findings-region::before { left: .7rem; }
+  .findings-region__link { display: flex; width: 100%; justify-content: center; margin: 0 0 .25rem; }
+  /* Narrow tables become one block per row; each value keeps its column name. */
+  .stack-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack-table, .stack-table tbody, .stack-table tr, .stack-table th[scope="row"] { display: block; width: 100%; }
+  .stack-table tr { padding: .35rem 0; border-bottom: 1px solid var(--line); }
+  .stack-table th[scope="row"], .stack-table td { border: 0; padding: .15rem .25rem; }
+  .stack-table td { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; text-align: right; }
+  .stack-table td::before { content: attr(data-label); flex: none; color: var(--ink-2); font-family: var(--font-body); text-align: left; }
+  .stack-table .findings-missing { white-space: normal; }
+  .stack-table caption { display: block; width: 100%; text-align: left; }
+}
