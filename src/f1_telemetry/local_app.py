@@ -21,10 +21,12 @@ from f1_telemetry.app_analysis import CaptureAnalysis, format_lap_time
 from f1_telemetry.app_inventory import CaptureInventory
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.app_settings import register_settings
+from f1_telemetry.app_workspace import REPORT_NAVIGATION_MARKER, seconds
+from f1_telemetry.app_workspace import findings as workspace_findings
 from f1_telemetry.library import init_library
 from f1_telemetry.library_service import LibraryService
 from f1_telemetry.library_web import create_app as create_library_app
-from f1_telemetry.library_web import _DIGEST
+from f1_telemetry.library_web import _DIGEST, _artifact_bytes
 
 
 APP_CSP = (
@@ -173,7 +175,11 @@ def create_app(runtime: RecordingRuntime):
     library = LibraryService(runtime.library_database)
 
     def workspace_capture(digest):
-        """The verified recording in this app that a result came from, if any (read-only)."""
+        """The verified recording in this app that a result came from (read-only).
+
+        Returns (capture, lookup) where lookup is "found", "not_found" or "unavailable"
+        (app storage could not be read): the workspace then omits the recording identity.
+        """
         try:
             with closing(runtime._connect()) as db:
                 row = db.execute(
@@ -181,13 +187,33 @@ def create_app(runtime: RecordingRuntime):
                     "JOIN capture_verifications v ON v.capture_id = c.id "
                     "WHERE v.sha256 = ? AND v.status = 'verified' ORDER BY c.basename LIMIT 1",
                     (digest,)).fetchone()
-        except (sqlite3.Error, OSError):
+        except (AppError, sqlite3.Error, OSError):
+            return None, "unavailable"
+        return (None, "not_found") if row is None else (dict(row), "found")
+
+    def workspace_track(bundle_id):
+        """The selected corner-catalog layout from the verified analysis.json, if any."""
+        entry = library.get_artifact(bundle_id, "analysis.json", manifested_only=True)
+        if entry is None:
             return None
-        return None if row is None else dict(row)
+        try:
+            document = json.loads(_artifact_bytes(entry, "analysis.json"))
+        except (HTTPException, ValueError, OSError):
+            # A changed or unreadable document: show metre labels rather than guess names.
+            return None
+        return (document.get("corner_catalog") or {}).get("selected_track")
+
+    def report_navigable(bundle_id):
+        """Whether this result's verified report accepts chart-range links (newer reports only)."""
+        entry = library.get_artifact(bundle_id, "report.html", manifested_only=True)
+        try:
+            return entry is not None and REPORT_NAVIGATION_MARKER in _artifact_bytes(entry, "report.html")
+        except (HTTPException, OSError):
+            return False
 
     @app.get("/workspace/<bundle_id>")
     def workspace_page(bundle_id):
-        """One analysis result: identity and canonical lap values outside, the verified report inside."""
+        """One analysis result: identity, canonical values and findings outside, the verified report inside."""
         if _DIGEST.fullmatch(bundle_id) is None:
             abort(404)
         session = library.get_session(bundle_id)
@@ -197,17 +223,27 @@ def create_app(runtime: RecordingRuntime):
         comparisons = library.list_comparisons(bundle_id)
         reference = comparisons[0]["reference_lap"] if comparisons else None
         laps = [{"number": item["comparison_lap"], "delta": f"{item['official_delta_s']:+.3f} s",
+                 "sectors": [seconds(value, signed=True) or "Unavailable" for value in item.get("sector_deltas_s") or ()],
                  "time": format_lap_time(times[item["comparison_lap"]]) if times.get(item["comparison_lap"]) else None}
                 for item in comparisons]
-        capture = workspace_capture(session.capture_sha256)
+        capture, lookup = workspace_capture(session.capture_sha256)
         change = None
         if capture is not None and reference is not None:
             change = url_for("analysis_page", capture_id=capture["id"], reference=reference,
                              compare=",".join(str(lap["number"]) for lap in sorted(laps, key=lambda lap: lap["number"])))
+        frame_url = url_for("artifact", bundle_id=bundle_id, name="report.html", embed=1)
+        navigable = report_navigable(bundle_id)
+
+        def chart_link(lap, index):
+            return f"{frame_url}#comparison={lap}&region={index}" if navigable else None
+
         response_ = app.make_response(render_template(
-            "workspace.html", session=session.summary, capture=capture, change_url=change,
+            "workspace.html", session=session.summary, capture=capture, capture_lookup=lookup, change_url=change,
             reference=reference, reference_time=format_lap_time(times[reference]) if times.get(reference) else None,
-            laps=laps, motion=library.get_motion(bundle_id), corners=bool(library.list_corners(bundle_id))))
+            laps=laps, motion=library.get_motion(bundle_id), corners=bool(library.list_corners(bundle_id)),
+            frame_url=frame_url, navigable=navigable,
+            findings=workspace_findings(comparisons, library.get_consistency(bundle_id), workspace_track(bundle_id),
+                                       chart_link)))
         # Own-app scripts plus only same-origin frames; the frame itself keeps the artifact sandbox.
         response_.headers["Content-Security-Policy"] = APP_CSP + "; frame-src 'self'"
         return response_

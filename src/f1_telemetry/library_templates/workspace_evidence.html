@@ -1,0 +1,77 @@
+{#- Task 8: deeper evidence, disclosed on request. Every value comes from the indexed analysis
+    (see app_workspace.py); nothing here is computed in the browser. #}
+{%- macro cell(item) -%}
+{%- if item.value is not none %}{{ item.value }}{% else %}<span class="findings-missing">{{ item.missing }}</span>{% endif -%}
+{%- endmacro %}
+<section class="workspace-evidence" id="workspace-evidence" aria-labelledby="evidence-heading">
+  <h2 id="evidence-heading">Deeper evidence</h2>
+  {%- for comparison in findings.comparisons %}
+  {%- set events = comparison.events %}
+  <details class="findings-details" id="events-lap-{{ comparison.lap }}">
+    <summary>Braking events, lap {{ comparison.lap }} against lap {{ comparison.reference_lap }}</summary>
+    {%- if not events.available %}
+    <p class="findings-missing">{{ events.missing }}</p>
+    {%- else %}
+    <dl class="findings-counts">
+      <div><dt>Reference lap events</dt><dd class="mono" data-count="reference">{{ events.reference_count }}</dd></div>
+      <div><dt>Lap {{ comparison.lap }} events</dt><dd class="mono" data-count="comparison">{{ events.comparison_count }}</dd></div>
+      <div><dt>Matched pairs</dt><dd class="mono" data-count="matched">{{ events.matched_count }}</dd></div>
+      <div><dt>Only in the reference</dt><dd class="mono" data-count="unmatched-reference">{{ events.unmatched_reference }}</dd></div>
+      <div><dt>Only in lap {{ comparison.lap }}</dt><dd class="mono" data-count="unmatched-comparison">{{ events.unmatched_comparison }}</dd></div>
+    </dl>
+    {%- if not events.matches %}
+    <p class="findings-none">No braking events were matched between these laps, so there are no event differences to show.</p>
+    {%- endif %}
+    {%- for match in events.matches %}
+    <div class="scroll"><table class="findings-table stack-table" data-match="{{ match.number }}">
+      <caption>Matched braking event {{ match.number }}</caption>
+      <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Reference lap {{ comparison.reference_lap }}</th><th scope="col" class="num">Lap {{ comparison.lap }}</th><th scope="col" class="num">Difference</th></tr></thead>
+      <tbody>
+      {%- for row in match.rows %}
+        <tr><th scope="row">{{ row.name }}</th><td class="num mono" data-label="Reference lap {{ comparison.reference_lap }}">{{ cell(row.reference) }}</td><td class="num mono" data-label="Lap {{ comparison.lap }}">{{ cell(row.comparison) }}</td><td class="num mono" data-label="Difference">{{ cell(row.difference) }}</td></tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+    {%- if match.observations %}
+    <p class="fine">Observed in the telemetry: {{ match.observations|join('; ') }}.</p>
+    {%- endif %}
+    {%- endfor %}
+    {%- endif %}
+  </details>
+  {%- endfor %}
+  {%- set consistency = findings.consistency %}
+  <details class="findings-details" id="consistency">
+    <summary>Lap consistency</summary>
+    {%- if not consistency.available %}
+    <p class="findings-missing" id="consistency-missing">{{ consistency.missing }}</p>
+    {%- else %}
+    <p class="fine">From {{ consistency.lap_count }} eligible laps ({{ consistency.laps }}). Median is the middle value; MAD (median absolute deviation) is how far a typical lap sits from it.</p>
+    <div class="scroll"><table class="findings-table stack-table" id="consistency-laps">
+      <thead><tr><th scope="col">Time</th><th scope="col" class="num">Laps</th><th scope="col" class="num">Median</th><th scope="col" class="num">MAD</th><th scope="col" class="num">Fastest</th><th scope="col" class="num">Slowest</th></tr></thead>
+      <tbody>
+      {%- for row in [dict(consistency.lap_time, name='Lap time')] + consistency.sectors %}
+        <tr><th scope="row">{{ row.name }}</th><td class="num mono" data-label="Laps">{{ row.count }}</td><td class="num mono" data-label="Median">{{ row.median }}</td><td class="num mono" data-label="MAD">{{ row.mad }}</td><td class="num mono" data-label="Fastest">{{ row.minimum }}</td><td class="num mono" data-label="Slowest">{{ row.maximum }}</td></tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+    {%- if consistency.corner_missing %}
+    <p class="findings-missing" id="consistency-corners-missing">{{ consistency.corner_missing }}</p>
+    {%- else %}
+    {%- for corner in consistency.corners %}
+    <div class="scroll"><table class="findings-table stack-table" data-corner="{{ corner.label }}">
+      <caption>{{ corner.label }} · one complete braking event on {{ corner.complete_events }} of {{ corner.laps }} laps</caption>
+      <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Laps</th><th scope="col" class="num">Median</th><th scope="col" class="num">MAD</th><th scope="col" class="num">Lowest</th><th scope="col" class="num">Highest</th></tr></thead>
+      <tbody>
+      {%- for row in [dict(corner.duration, name='Time through the corner')] + corner.metrics %}
+        <tr><th scope="row">{{ row.name }}</th><td class="num mono" data-label="Laps">{{ row.count }}</td><td class="num mono" data-label="Median">{{ row.median }}</td><td class="num mono" data-label="MAD">{{ row.mad }}</td><td class="num mono" data-label="Lowest">{{ row.minimum }}</td><td class="num mono" data-label="Highest">{{ row.maximum }}</td></tr>
+      {%- endfor %}
+      </tbody>
+    </table></div>
+    {%- if corner.missing %}
+    <p class="findings-missing">{{ corner.missing }}</p>
+    {%- endif %}
+    {%- endfor %}
+    {%- endif %}
+    {%- endif %}
+  </details>
+</section>

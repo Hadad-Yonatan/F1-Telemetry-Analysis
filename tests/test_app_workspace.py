@@ -55,8 +55,9 @@ def lap_time(milliseconds):
     return f"{minutes}:{remainder / 1000:06.3f}"
 
 
-@unittest.skipUnless(find_spec("flask"), "requires optional library extra")
-class WorkspaceTests(unittest.TestCase):
+class WorkspaceCase(unittest.TestCase):
+    """An app with a temporary data root; helpers analyse recordings and read the workspace."""
+
     def setUp(self):
         from f1_telemetry.local_app import create_app
         self.temp = tempfile.TemporaryDirectory(prefix="t7-workspace-")
@@ -76,8 +77,8 @@ class WorkspaceTests(unittest.TestCase):
         return wait_for(lambda: (now := self.client.get(f"/api/app/v1/jobs/{job['id']}").json["data"]["job"])
                         and now["state"] in TERMINAL and now, timeout=20)
 
-    def analysed(self, name="monza.f1cap"):
-        write_laps(self.runtime.captures / name)
+    def analysed(self, name="monza.f1cap", **laps):
+        write_laps(self.runtime.captures / name, **laps)
         captures = self.client.get("/api/app/v1/captures").json["data"]["captures"]
         capture_id = next(item["id"] for item in captures if item["basename"] == name)
         for action in ("verify", "analyze"):
@@ -94,6 +95,9 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response, Page(response.text)
 
+
+@unittest.skipUnless(find_spec("flask"), "requires optional library extra")
+class WorkspaceTests(WorkspaceCase):
     def test_canonical_lap_values_equal_the_bundle(self):
         capture_id, bundle_id = self.analysed()
         _, page = self.workspace(bundle_id)

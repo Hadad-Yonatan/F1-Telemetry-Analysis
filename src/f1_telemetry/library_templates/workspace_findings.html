@@ -1,0 +1,50 @@
+{#- Task 8: plain-language findings. Every value comes from the indexed analysis
+    (see app_workspace.py); nothing here is computed in the browser. #}
+{%- set any_regions = findings.comparisons|selectattr('regions')|list %}
+<section class="workspace-findings" id="workspace-findings" aria-labelledby="findings-heading">
+  <h2 id="findings-heading">Where time was lost</h2>
+  <p class="fine findings-intro">Loss regions are stretches of the lap where the compared lap fell further behind the reference, largest loss first. They describe what the telemetry shows, not why. Braking events and lap consistency are under <a href="#workspace-evidence">Deeper evidence</a>, below the report.</p>
+  {%- if any_regions and not navigable %}
+  <p class="fine" id="findings-no-links">This result’s report was made before chart links existed, so use the report’s own Loss regions list to zoom the charts. Analysing these laps again adds the links.</p>
+  {%- endif %}
+  {%- for comparison in findings.comparisons %}
+  <section class="findings-lap" data-comparison-lap="{{ comparison.lap }}" aria-labelledby="findings-lap-{{ comparison.lap }}">
+    <h3 id="findings-lap-{{ comparison.lap }}">Lap {{ comparison.lap }} against reference lap {{ comparison.reference_lap }} <span class="mono findings-lap__delta">{{ comparison.official_delta }}</span></h3>
+    {%- if comparison.regions %}
+    <ol class="findings-regions">
+      {%- for region in comparison.regions %}
+      <li class="findings-region" data-region-index="{{ region.index }}">
+        <div class="findings-region__head">
+          <span class="findings-region__label">{{ region.label }}</span>
+          <span class="findings-region__loss mono" data-loss>{{ region.loss }}</span>
+        </div>
+        {%- if region.named %}
+        <p class="findings-region__meta">Sector {{ region.sector }} · <span class="mono" data-range>{{ region.range }}</span></p>
+        {%- endif %}
+        {%- if region.chart_link %}
+        <a class="btn findings-region__link" href="{{ region.chart_link }}" target="workspace-report" data-chart-link
+           aria-label="Show {{ region.label }}, lap {{ comparison.lap }}, on the charts">Show on charts</a>
+        {%- endif %}
+        <details class="findings-details">
+          <summary>Trace evidence</summary>
+          <div class="scroll"><table class="findings-table stack-table">
+            <thead><tr><th scope="col">In this region</th><th scope="col" class="num">Reference lap {{ comparison.reference_lap }}</th><th scope="col" class="num">Lap {{ comparison.lap }}</th><th scope="col" class="num">Difference</th></tr></thead>
+            <tbody>
+            {%- for row in region.trace_rows %}
+              <tr><th scope="row">{{ row.name }}</th><td class="num mono" data-label="Reference lap {{ comparison.reference_lap }}">{{ row.reference }}</td><td class="num mono" data-label="Lap {{ comparison.lap }}">{{ row.comparison }}</td><td class="num mono" data-label="Difference">{{ row.difference }}</td></tr>
+            {%- endfor %}
+            </tbody>
+          </table></div>
+          <p class="fine">Pedal inputs run from 0 (none) to 1 (full).{% if region.observations %} Observed in the telemetry: {{ region.observations|join('; ') }}.{% endif %}</p>
+        </details>
+      </li>
+      {%- endfor %}
+    </ol>
+    {%- else %}
+    <p class="findings-none" data-no-regions>No loss regions met the analysis thresholds for lap {{ comparison.lap }}: no single stretch of the lap lost enough time to be listed.</p>
+    {%- endif %}
+  </section>
+  {%- else %}
+  <p class="findings-none">This result has no compared laps, so there are no loss regions.</p>
+  {%- endfor %}
+</section>
