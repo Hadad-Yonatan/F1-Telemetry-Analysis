@@ -1,0 +1,38 @@
+<section class="inventory" id="inventory" aria-labelledby="recordings-heading" data-state="loading">
+  <div class="section-head">
+    <h2 id="recordings-heading">Recordings</h2>
+    <p class="section-head__meta" id="inventory-summary" role="status">Loading recordings…</p>
+  </div>
+  <p class="inventory__note">Raw recordings on this Mac. Names and archive only change how they are listed here; files are never renamed, moved or deleted. Verify reads every record and checksum.</p>
+  <form class="filters filters--inline" id="inventory-filters" role="search" aria-label="Filter recordings">
+    <label>Search <input id="inventory-search" type="search" maxlength="120" autocomplete="off" placeholder="Name, file or track"></label>
+    <div class="field"><label for="inventory-state">State</label><select id="inventory-state">
+      <option value="">Any state</option>
+      {%- for value, label in inventory_states %}
+      <option value="{{ value }}">{{ label }}</option>
+      {%- endfor %}
+    </select></div>
+    <div class="field"><label for="inventory-track">Track</label><select id="inventory-track">
+      <option value="">Any track</option>
+      <option value="unknown">Unknown</option>
+    </select></div>
+    <div class="field"><label for="inventory-archived">Show</label><select id="inventory-archived">
+      <option value="active">Not archived</option>
+      <option value="archived">Archived</option>
+      <option value="all">All</option>
+    </select></div>
+    <div class="actions"><button class="btn btn--quiet" id="inventory-clear" type="reset">Clear filters</button><button class="btn btn--quiet" id="inventory-refresh" type="button">Refresh</button></div>
+  </form>
+  <div class="job-panel" id="inventory-job" hidden>
+    <span class="plate" id="inventory-job-plate">Verify</span>
+    <div class="job-panel__body">
+      <p class="job-panel__title" id="inventory-job-title"></p>
+      <p class="job-panel__meta" id="inventory-job-meta"></p>
+    </div>
+    <button class="btn btn--stop" id="inventory-cancel" type="button">Cancel verification</button>
+  </div>
+  <p class="inventory__message" id="inventory-message" role="status" aria-live="polite"></p>
+  <p class="board__error" id="inventory-error" role="alert"></p>
+  <div id="inventory-list" aria-busy="true"><div class="empty empty--loading"><p>Loading recordings…</p></div></div>
+  <noscript><p class="notice">Enable JavaScript to browse and organize recordings.</p></noscript>
+</section>

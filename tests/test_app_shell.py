@@ -64,10 +64,11 @@ class AppShellTests(unittest.TestCase):
         self.assertIn("Go to Sessions", page.text)
         self.assertIn("script-src 'self'", page.headers["Content-Security-Policy"])
 
-    def test_token_and_mutation_controls_exist_only_on_record(self):
+    def test_token_exists_only_on_pages_that_host_mutations(self):
+        # Record hosts recording controls; Sessions hosts inventory rename/archive/verify.
         for path in APP_PAGES:
             html = self.client.get(path).text
-            self.assertEqual(self.token in html, path == "/", path)
+            self.assertEqual(self.token in html, path in ("/", "/sessions"), path)
             self.assertEqual('id="stop"' in html, path == "/", path)
             self.assertEqual('id="status-board"' in html, path != "/", path)
             self.assertIn("status.js", html)
@@ -152,6 +153,24 @@ class AppShellTests(unittest.TestCase):
         self.assertIn('href="/sessions"', beyond)
         self.assertNotIn("No analysed sessions", beyond)
         self.assertNotIn("match these filters", beyond)
+
+    def test_filtered_page_past_the_end_offers_first_page_and_singular_lede(self):
+        beyond = self.client.get("/sessions?mode=time-trial&page=99").text
+        self.assertIn("1 analysed session in the library matches these filters.", beyond)
+        self.assertIn("No sessions on this page.", beyond)
+        self.assertIn('href="/sessions?mode=time-trial"', beyond)
+        self.assertNotIn("No sessions match these filters", beyond)
+        none = self.client.get("/sessions?mode=race").text
+        self.assertIn("0 analysed sessions in the library match these filters.", none)
+
+    def test_status_board_uses_the_single_terminal_tuple(self):
+        from f1_telemetry.app_runtime import TERMINAL
+        for path in APP_PAGES:
+            self.assertIn(f'data-terminal="{" ".join(TERMINAL)}"', self.client.get(path).text)
+        status = self.client.get("/library_assets/status.js")
+        self.assertIn('hourCycle: "h23"', status.text)
+        self.assertNotIn('"buffer_full", "error"', status.text)
+        status.close()
 
     def test_record_page_renders_the_status_snapshot_before_polling(self):
         idle = self.client.get("/").text

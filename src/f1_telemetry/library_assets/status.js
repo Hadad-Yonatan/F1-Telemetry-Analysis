@@ -1,7 +1,8 @@
 "use strict";
 // One read-only status poll per page, shared by the status board and the Record page.
 (() => {
-  const terminal = new Set(["saved", "completed", "cancelled", "timed_out", "buffer_full", "error", "interrupted"]);
+  // The server renders its single terminal-state tuple into the shell.
+  const terminal = new Set((document.body.dataset.terminal || "").split(" ").filter(Boolean));
   const labels = {waiting: "Waiting for telemetry", connected: "Connection verified; preparing recording", recording: "Recording", stopping: "Stopping safely", saved: "Recording saved", completed: "Last connection check passed", cancelled: "Cancelled", timed_out: "Connection timed out", buffer_full: "Connection buffer full", error: "Operation failed", interrupted: "Previous operation interrupted"};
   const grouped = new Intl.NumberFormat("en-US");
   const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -21,7 +22,7 @@
     },
     clock(unix) {
       const value = number(unix);
-      return value ? new Date(value * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
+      return value ? new Date(value * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "";
     },
     label: (job) => labels[job.state] || "Unknown state",
   };

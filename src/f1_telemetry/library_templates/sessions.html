@@ -1,12 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
+{%- if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
 {%- set active_filters = query|reject('equalto', 'page_size')|list %}
 <div class="page-head page-head--split">
   <div>
     <h1>Sessions</h1>
-    <p class="lede">{{ '{:,}'.format(result.total) }} analysed {{ 'session' if result.total == 1 else 'sessions' }} in the library{% if active_filters %} match these filters{% endif %}.</p>
+    <p class="lede">{{ '{:,}'.format(result.total) }} analysed {{ 'session' if result.total == 1 else 'sessions' }} in the library{% if active_filters %} {{ 'matches' if result.total == 1 else 'match' }} these filters{% endif %}.</p>
   </div>
 </div>
+{%- if app_shell %}
+{% include "inventory.html" %}
+<h2 id="analysed-heading">Analysed sessions</h2>
+{%- endif %}
 {#- The full app collapses filters behind a count; the standalone library keeps them expanded. #}
 <details class="filters-panel"{% if active_filters or not app_shell %} open{% endif %}>
   <summary>Filters{% if active_filters %} <span class="count-tag">{{ active_filters|length }} active</span>{% endif %}</summary>
@@ -46,10 +51,10 @@
       <td class="mono">{{ item.algorithm_version }}</td></tr>
   {% endfor %}</tbody>
 </table></div>
-{% elif active_filters %}
-<div class="empty"><p>No sessions match these filters.</p><a class="btn btn--secondary" href="{{ url_for('sessions') }}">Clear filters</a></div>
 {% elif result.total %}
 <div class="empty"><p>No sessions on this page.</p><a class="btn btn--secondary" href="{{ url_for('sessions', **query) }}">Go to the first page</a></div>
+{% elif active_filters %}
+<div class="empty"><p>No sessions match these filters.</p><a class="btn btn--secondary" href="{{ url_for('sessions') }}">Clear filters</a></div>
 {% else %}
 <div class="empty"><p>No analysed sessions yet.</p><p class="empty__hint">Recordings appear here once they have been analysed; analysing from the browser arrives in a later update.</p></div>
 {% endif %}
@@ -61,3 +66,4 @@
 </nav>
 {% endif %}
 {% endblock %}
+{% block scripts %}{% if app_shell %}<script src="{{ url_for('static', filename='inventory.js') }}" defer></script>{% endif %}{% endblock %}

@@ -8,7 +8,7 @@
 </div>
 <div class="record-layout">
   {%- set job = app_status %}
-  {%- set active = job is not none and job.state not in ('saved', 'completed', 'cancelled', 'timed_out', 'buffer_full', 'error', 'interrupted') %}
+  {%- set active = job is not none and job.state not in terminal_states %}
   <section class="board" id="record-board" data-state="{{ 'unreachable' if not app_status_available else job.state if job else 'idle' }}"{% if job %} data-kind="{{ job.kind }}"{% endif %} aria-labelledby="operation-heading">
     <h2 class="visually-hidden" id="operation-heading">Recording status</h2>
     <div class="board__head">
