@@ -189,61 +189,74 @@ def iter_capture(
     with Path(path).open("rb") as file:
         read_capture_header(file)
 
-        while True:
-            record_offset = file.tell()
-            raw_header = file.read(RECORD_HEADER.size)
-            if not raw_header:
+        yield from iter_capture_records(file, allow_truncated_tail=allow_truncated_tail)
+
+
+def iter_capture_records(
+    file: BinaryIO,
+    *,
+    allow_truncated_tail: bool = False,
+) -> Iterator[CaptureRecord]:
+    """Read records after a validated capture header from a caller-owned stream.
+
+    The stream must support read() and tell() and be positioned immediately
+    after its F1CAP header. This iterator never closes or rewinds the stream.
+    """
+    while True:
+        record_offset = file.tell()
+        raw_header = file.read(RECORD_HEADER.size)
+        if not raw_header:
+            return
+        if len(raw_header) != RECORD_HEADER.size:
+            if allow_truncated_tail:
                 return
-            if len(raw_header) != RECORD_HEADER.size:
-                if allow_truncated_tail:
-                    return
-                raise TruncatedCaptureError(
-                    f"record header at byte {record_offset} is truncated"
-                )
-
-            (
-                magic,
-                record_size,
-                captured_unix_ns,
-                packed_ip,
-                sender_port,
-                payload_length,
-                expected_checksum,
-            ) = RECORD_HEADER.unpack(raw_header)
-
-            if magic != RECORD_MAGIC:
-                raise CaptureFormatError(
-                    f"invalid record magic at byte {record_offset}"
-                )
-            if payload_length > MAX_UDP_PAYLOAD_SIZE:
-                raise CaptureFormatError(
-                    f"invalid payload length {payload_length} at byte {record_offset}"
-                )
-            expected_record_size = RECORD_HEADER.size + payload_length
-            if record_size != expected_record_size:
-                raise CaptureFormatError(
-                    f"invalid record size {record_size} at byte {record_offset}; "
-                    f"expected {expected_record_size}"
-                )
-
-            payload = file.read(payload_length)
-            if len(payload) != payload_length:
-                if allow_truncated_tail:
-                    return
-                raise TruncatedCaptureError(
-                    f"payload at byte {record_offset} is truncated: expected "
-                    f"{payload_length} bytes, found {len(payload)}"
-                )
-
-            actual_checksum = zlib.crc32(payload) & 0xFFFFFFFF
-            if actual_checksum != expected_checksum:
-                raise CaptureFormatError(
-                    f"payload checksum mismatch at byte {record_offset}"
-                )
-
-            yield CaptureRecord(
-                captured_unix_ns=captured_unix_ns,
-                sender_ip=socket.inet_ntoa(packed_ip),
-                sender_port=sender_port,
-                payload=payload,
+            raise TruncatedCaptureError(
+                f"record header at byte {record_offset} is truncated"
             )
+
+        (
+            magic,
+            record_size,
+            captured_unix_ns,
+            packed_ip,
+            sender_port,
+            payload_length,
+            expected_checksum,
+        ) = RECORD_HEADER.unpack(raw_header)
+
+        if magic != RECORD_MAGIC:
+            raise CaptureFormatError(
+                f"invalid record magic at byte {record_offset}"
+            )
+        if payload_length > MAX_UDP_PAYLOAD_SIZE:
+            raise CaptureFormatError(
+                f"invalid payload length {payload_length} at byte {record_offset}"
+            )
+        expected_record_size = RECORD_HEADER.size + payload_length
+        if record_size != expected_record_size:
+            raise CaptureFormatError(
+                f"invalid record size {record_size} at byte {record_offset}; "
+                f"expected {expected_record_size}"
+            )
+
+        payload = file.read(payload_length)
+        if len(payload) != payload_length:
+            if allow_truncated_tail:
+                return
+            raise TruncatedCaptureError(
+                f"payload at byte {record_offset} is truncated: expected "
+                f"{payload_length} bytes, found {len(payload)}"
+            )
+
+        actual_checksum = zlib.crc32(payload) & 0xFFFFFFFF
+        if actual_checksum != expected_checksum:
+            raise CaptureFormatError(
+                f"payload checksum mismatch at byte {record_offset}"
+            )
+
+        yield CaptureRecord(
+            captured_unix_ns=captured_unix_ns,
+            sender_ip=socket.inet_ntoa(packed_ip),
+            sender_port=sender_port,
+            payload=payload,
+        )
