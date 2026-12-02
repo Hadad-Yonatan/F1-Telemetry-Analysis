@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import copy
+import math
 import socket
 import struct
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from threading import Event
 from typing import Callable, Literal, Sequence
 
 DEFAULT_HOST = "0.0.0.0"
@@ -17,6 +20,10 @@ DEFAULT_CONNECTION_TIMEOUT_SECONDS = 15.0
 F1_25_PACKET_FORMAT = 2025
 F1_25_GAME_YEAR = 25
 REQUIRED_PACKET_IDS = (2, 6)
+RECEIVE_POLL_SECONDS = 0.25
+MAX_PREFLIGHT_BYTES = 16 * 1024 * 1024
+MAX_PREFLIGHT_DATAGRAMS = 65_536
+MAX_DIAGNOSTIC_IDENTITIES = 256
 
 PACKET_NAMES = {
     0: "Motion",
@@ -64,6 +71,7 @@ class ProbeStats:
     contract_packet_counts: Counter[tuple[int, int, int]] = field(
         default_factory=Counter
     )
+    diagnostic_updates_omitted: int = 0
     malformed_datagrams: int = 0
     total_bytes: int = 0
     last_sender: tuple[str, int] | None = None
@@ -79,12 +87,23 @@ class ProbeStats:
             return None
 
         self.packet_counts[header.packet_id] += 1
-        self.format_counts[(header.packet_format, header.game_year)] += 1
-        self.format_packet_counts[(header.packet_format, header.packet_id)] += 1
-        self.contract_packet_counts[
-            (header.packet_format, header.game_year, header.packet_id)
-        ] += 1
+        self._count(self.format_counts, (header.packet_format, header.game_year),
+                    expected=(header.packet_format, header.game_year) == (2025, 25))
+        self._count(self.format_packet_counts, (header.packet_format, header.packet_id),
+                    expected=header.packet_format == 2025)
+        self._count(self.contract_packet_counts,
+                    (header.packet_format, header.game_year, header.packet_id),
+                    expected=(header.packet_format, header.game_year) == (2025, 25))
         return header
+
+    def _count(self, counter: Counter, key: tuple, *, expected: bool) -> None:
+        # Valid F1 25 identities remain observable even after junk fills the
+        # bounded diagnostic slots. Packet IDs are one byte, so their reserved
+        # identities are bounded too. Omitted updates are explicitly reported.
+        if key in counter or len(counter) < MAX_DIAGNOSTIC_IDENTITIES or expected:
+            counter[key] += 1
+        else:
+            self.diagnostic_updates_omitted += 1
 
 
 @dataclass(frozen=True)
@@ -100,9 +119,10 @@ class BufferedDatagram:
 class ConnectionTestResult:
     """Outcome and observations from a bounded telemetry connection test."""
 
-    status: Literal["connected", "timed_out", "interrupted"]
+    status: Literal["connected", "timed_out", "interrupted", "buffer_full"]
     stats: ProbeStats
     buffered_datagrams: tuple[BufferedDatagram, ...] = ()
+    observer_error_count: int = 0
 
     @property
     def connected(self) -> bool:
@@ -138,18 +158,98 @@ def connection_ready(stats: ProbeStats) -> bool:
     )
 
 
+class UdpBindError(OSError):
+    """The requested local UDP address cannot be opened."""
+
+
 def bind_udp_socket(host: str, port: int) -> socket.socket:
-    """Create and bind a UDP socket with one actionable failure message."""
+    """Bind a socket or raise a catchable error without terminating a caller."""
     udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         udp_socket.bind((host, port))
     except OSError as error:
         udp_socket.close()
-        raise SystemExit(
+        raise UdpBindError(
             f"Could not listen on UDP {host}:{port}. Close other telemetry "
             f"receivers first.\nOriginal error: {error}"
         ) from error
     return udp_socket
+
+
+def check_connection(
+    udp_socket: socket.socket,
+    *,
+    timeout: float,
+    report_interval: float = DEFAULT_REPORT_INTERVAL_SECONDS,
+    buffer_datagrams: bool = False,
+    stop_event: Event | None = None,
+    on_progress: Callable[[ProbeStats, float], None] | None = None,
+    max_buffer_bytes: int = MAX_PREFLIGHT_BYTES,
+    max_buffer_datagrams: int = MAX_PREFLIGHT_DATAGRAMS,
+    monotonic: Callable[[], float] = time.monotonic,
+    unix_time_ns: Callable[[], int] = time.time_ns,
+) -> ConnectionTestResult:
+    """Quiet, cancellable connection check with bounded optional buffering.
+
+    Progress callbacks run synchronously and must be quick. Their ordinary
+    exceptions are counted rather than interrupting packet preservation.
+    """
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("connection-test timeout must be greater than zero and finite")
+    if not math.isfinite(report_interval) or report_interval <= 0:
+        raise ValueError("report interval must be greater than zero and finite")
+    if max_buffer_bytes < 0 or max_buffer_datagrams < 1:
+        raise ValueError("buffer byte limit must be nonnegative and record limit positive")
+
+    stats = ProbeStats()
+    buffered: list[BufferedDatagram] = []
+    buffered_bytes = 0
+    observer_errors = 0
+    started = monotonic()
+    deadline = started + timeout
+    next_report = min(started + report_interval, deadline)
+    previous_socket_timeout = udp_socket.gettimeout()
+
+    def result(status):
+        return ConnectionTestResult(status, stats, tuple(buffered), observer_errors)
+
+    try:
+        while True:
+            if stop_event is not None and stop_event.is_set():
+                return result("interrupted")
+            now = monotonic()
+            if now >= deadline:
+                return result("timed_out")
+            udp_socket.settimeout(max(min(deadline - now, next_report - now,
+                                          RECEIVE_POLL_SECONDS), 0.001))
+            try:
+                payload, sender = udp_socket.recvfrom(65_535)
+            except socket.timeout:
+                pass
+            except KeyboardInterrupt:
+                return result("interrupted")
+            else:
+                captured_unix_ns = unix_time_ns()
+                stats.observe(payload, sender)
+                if buffer_datagrams:
+                    if (buffered_bytes + len(payload) > max_buffer_bytes
+                            or len(buffered) >= max_buffer_datagrams):
+                        return result("buffer_full")
+                    buffered.append(BufferedDatagram(payload, sender, captured_unix_ns))
+                    buffered_bytes += len(payload)
+                if connection_ready(stats):
+                    return result("connected")
+
+            now = monotonic()
+            if now >= next_report and now < deadline:
+                if on_progress is not None:
+                    try:
+                        on_progress(copy.deepcopy(stats), max(0.0, deadline - now))
+                    except Exception:
+                        observer_errors += 1
+                next_report = min(next_report + report_interval, deadline)
+    finally:
+        udp_socket.settimeout(previous_socket_timeout)
 
 
 def wait_for_connection(
@@ -161,70 +261,16 @@ def wait_for_connection(
     monotonic: Callable[[], float] = time.monotonic,
     unix_time_ns: Callable[[], int] = time.time_ns,
 ) -> ConnectionTestResult:
-    """Wait for required F1 25 streams without losing preflight datagrams."""
-    if timeout <= 0:
-        raise ValueError("connection-test timeout must be greater than zero")
-    if report_interval <= 0:
-        raise ValueError("report interval must be greater than zero")
+    """Command-line adapter retaining visible progress during silence."""
+    def progress(stats: ProbeStats, remaining: float) -> None:
+        print(f"Still waiting: {remaining:.0f}s remaining | "
+              f"{packet_count_summary(stats)}", flush=True)
 
-    stats = ProbeStats()
-    buffered: list[BufferedDatagram] = []
-    started = monotonic()
-    deadline = started + timeout
-    next_report = min(started + report_interval, deadline)
-    previous_socket_timeout = udp_socket.gettimeout()
-
-    try:
-        while True:
-            now = monotonic()
-            if now >= deadline:
-                return ConnectionTestResult(
-                    status="timed_out",
-                    stats=stats,
-                    buffered_datagrams=tuple(buffered),
-                )
-
-            wait_until = min(deadline, next_report)
-            udp_socket.settimeout(max(wait_until - now, 0.001))
-            try:
-                payload, sender = udp_socket.recvfrom(65_535)
-            except socket.timeout:
-                pass
-            except KeyboardInterrupt:
-                return ConnectionTestResult(
-                    status="interrupted",
-                    stats=stats,
-                    buffered_datagrams=tuple(buffered),
-                )
-            else:
-                captured_unix_ns = unix_time_ns()
-                stats.observe(payload, sender)
-                if buffer_datagrams:
-                    buffered.append(
-                        BufferedDatagram(
-                            payload=payload,
-                            sender=sender,
-                            captured_unix_ns=captured_unix_ns,
-                        )
-                    )
-                if connection_ready(stats):
-                    return ConnectionTestResult(
-                        status="connected",
-                        stats=stats,
-                        buffered_datagrams=tuple(buffered),
-                    )
-
-            now = monotonic()
-            if now >= next_report and now < deadline:
-                remaining = max(0.0, deadline - now)
-                print(
-                    f"Still waiting: {remaining:.0f}s remaining | "
-                    f"{packet_count_summary(stats)}",
-                    flush=True,
-                )
-                next_report = min(next_report + report_interval, deadline)
-    finally:
-        udp_socket.settimeout(previous_socket_timeout)
+    return check_connection(
+        udp_socket, timeout=timeout, report_interval=report_interval,
+        buffer_datagrams=buffer_datagrams, on_progress=progress,
+        monotonic=monotonic, unix_time_ns=unix_time_ns,
+    )
 
 
 def print_connection_diagnostics(stats: ProbeStats, host: str, port: int) -> None:
@@ -273,6 +319,8 @@ def print_final_report(stats: ProbeStats) -> None:
     print("\nFinal probe report:")
     print(f"  Datagrams with complete headers: {sum(stats.packet_counts.values())}")
     print(f"  Truncated datagrams: {stats.malformed_datagrams}")
+    if stats.diagnostic_updates_omitted:
+        print(f"  Diagnostic counter updates omitted: {stats.diagnostic_updates_omitted}")
     print(f"  UDP payload bytes: {stats.total_bytes}")
 
     if stats.last_sender is not None:
@@ -410,7 +458,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.timeout < 0:
         raise SystemExit("--timeout cannot be negative")
 
-    stats = run_probe(args.host, args.port, args.report_interval, args.timeout)
+    try:
+        stats = run_probe(args.host, args.port, args.report_interval, args.timeout)
+    except UdpBindError as error:
+        raise SystemExit(str(error)) from error
     if args.timeout > 0 and not connection_ready(stats):
         raise SystemExit(1)
 

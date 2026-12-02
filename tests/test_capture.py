@@ -221,7 +221,7 @@ class CaptureConnectionGuardTests(unittest.TestCase):
                         return_value=FakeCaptureSocket([]),
                     ),
                     patch(
-                        "f1_telemetry.capture.wait_for_connection",
+                        "f1_telemetry.capture.check_connection",
                         return_value=result,
                     ),
                     redirect_stdout(io.StringIO()),
@@ -239,7 +239,7 @@ class CaptureConnectionGuardTests(unittest.TestCase):
 
         with (
             patch("f1_telemetry.capture.bind_udp_socket", return_value=udp_socket),
-            patch("f1_telemetry.capture.wait_for_connection") as connection_test,
+            patch("f1_telemetry.capture.check_connection") as connection_test,
             redirect_stdout(io.StringIO()),
         ):
             run_capture(self.path, connection_timeout=0)
