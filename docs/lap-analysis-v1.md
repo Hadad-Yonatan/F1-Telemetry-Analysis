@@ -187,6 +187,17 @@ font files are redistributed under the SIL Open Font License 1.1, included
 with the package as `AtkinsonHyperlegible-OFL.txt`. The typeface is published
 by the [Braille Institute](https://www.brailleinstitute.org/freefont/).
 
+## Analysis cache
+
+The `f1-telemetry-analyze` command reuses verified intermediates from
+`data/cache` by default; `--cache-dir PATH` chooses another directory and
+`--no-cache` turns it off (the two are mutually exclusive). The Python API
+`analyze_capture(..., cache=None)` writes nothing unless an explicit
+`AnalysisCache` is passed. The cache only changes speed: bundles are
+byte-identical with and without it, and cache counters are reported on stderr
+and on the cache object, never in artifacts. See
+[analysis-cache-v1.md](analysis-cache-v1.md).
+
 ## Session policy
 
 `--session-policy auto` uses the mode reported by F1 25's Session packet.

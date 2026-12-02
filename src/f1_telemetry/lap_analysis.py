@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import fmean
-from typing import Sequence
+from typing import TYPE_CHECKING, Iterable, Sequence
 
-from f1_telemetry.capture_format import iter_capture, read_capture_header
+from f1_telemetry.capture_format import CaptureRecord, iter_capture, read_capture_header
 from f1_telemetry.composite_motion import normalize_composite_capture
 from f1_telemetry.consistency import ConsistencyResult, analyze_consistency
 from f1_telemetry.corner_catalog import (
@@ -60,6 +61,11 @@ from f1_telemetry.session_policy import (
     select_session_policy,
     session_mode,
 )
+
+if TYPE_CHECKING:
+    from f1_telemetry.analysis_cache import AnalysisCache
+
+DEFAULT_CACHE_DIR = Path("data/cache")
 
 
 @dataclass(frozen=True)
@@ -391,8 +397,13 @@ def prepare_session(
     normalized: NormalizationResult | None = None,
     session_policy: PolicyMode = "auto",
     allow_experimental_session_mode: bool = False,
+    context_records: Iterable[CaptureRecord] | None = None,
 ) -> PreparedSession:
-    """Build eligible final lap timelines from one capture."""
+    """Build eligible final lap timelines from one capture.
+
+    ``context_records`` optionally supplies the context-scan record stream from
+    a hashing reader (the analysis cache); it never changes the result.
+    """
     if normalized is None:
         normalized = normalize_capture(path)
     if not normalized.samples:
@@ -412,7 +423,9 @@ def prepare_session(
     race = RaceCollector(session_uid, player_index) if (
         allow_experimental_session_mode and session_policy in ("auto", "race")
     ) else None
-    for record in iter_capture(path):
+    if context_records is None:
+        context_records = iter_capture(path)
+    for record in context_records:
         header = parse_header_prefix(record.payload)
         if header is None or header.packet_format != 2025:
             continue
@@ -905,16 +918,34 @@ def analyze_capture(
     session_policy: PolicyMode = "auto",
     allow_experimental_session_mode: bool = False,
     allow_cross_context: bool = False,
+    cache: AnalysisCache | None = None,
 ) -> AnalysisResult:
-    """Return the complete deterministic analysis for one capture."""
+    """Return the complete deterministic analysis for one capture.
+
+    With the default ``cache=None`` nothing is written. An explicit
+    ``AnalysisCache`` may reuse verified intermediates; it only changes speed.
+    """
     capture_path = Path(path)
     if motion not in ("auto", "required", "off"):
         raise ValueError("motion must be auto, required, or off")
-    composite = normalize_composite_capture(capture_path) if motion != "off" else None
-    session = prepare_session(
-        capture_path, normalized=composite.core if composite is not None else None, session_policy=session_policy,
-        allow_experimental_session_mode=allow_experimental_session_mode,
-    )
+    capture_metadata = None
+    if cache is None:
+        composite = normalize_composite_capture(capture_path) if motion != "off" else None
+        session = prepare_session(
+            capture_path, normalized=composite.core if composite is not None else None, session_policy=session_policy,
+            allow_experimental_session_mode=allow_experimental_session_mode,
+        )
+    else:
+        from f1_telemetry.analysis_cache import AnalysisCache
+
+        if not isinstance(cache, AnalysisCache):
+            raise TypeError("cache must be an AnalysisCache or None")
+        prepared = cache.prepare(
+            capture_path, composite=motion != "off", session_policy=session_policy,
+            allow_experimental_session_mode=allow_experimental_session_mode,
+        )
+        composite, session, capture_metadata = prepared.composite, prepared.session, prepared.capture
+        del prepared
     if not session.laps:
         if session.race_evidence is not None and not (
             session.race_evidence.event_packets and session.race_evidence.damage_packets
@@ -1030,7 +1061,7 @@ def analyze_capture(
 
     return AnalysisResult(
         config=config,
-        capture=_capture_metadata(capture_path),
+        capture=_capture_metadata(capture_path) if capture_metadata is None else capture_metadata,
         session=session,
         reference_lap=reference_trace.lap_number,
         comparisons=tuple(comparisons),
@@ -1166,6 +1197,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-cross-context", action="store_true",
         help="allow explicitly selected laps outside one complete condition cohort",
     )
+    cache_group = parser.add_mutually_exclusive_group()
+    cache_group.add_argument(
+        "--cache-dir", type=Path,
+        help=f"verified analysis cache directory (default: {DEFAULT_CACHE_DIR})",
+    )
+    cache_group.add_argument(
+        "--no-cache", action="store_true",
+        help="analyze without reading or writing the analysis cache",
+    )
     catalog_group = parser.add_mutually_exclusive_group()
     catalog_group.add_argument(
         "--corner-catalog",
@@ -1190,6 +1230,11 @@ def main(argv: Sequence[str] | None = None) -> None:
             corner_catalog = load_corner_catalog(args.corner_catalog)
         else:
             corner_catalog = DEFAULT_CORNER_CATALOG
+        cache = None
+        if not args.no_cache:
+            from f1_telemetry.analysis_cache import AnalysisCache
+
+            cache = AnalysisCache(DEFAULT_CACHE_DIR if args.cache_dir is None else args.cache_dir)
         result = analyze_capture(
             args.capture,
             config=config,
@@ -1200,7 +1245,10 @@ def main(argv: Sequence[str] | None = None) -> None:
             session_policy=args.session_policy,
             allow_experimental_session_mode=args.allow_experimental_session_mode,
             allow_cross_context=args.allow_cross_context,
+            cache=cache,
         )
+        if cache is not None:
+            print(f"Analysis cache: {cache.stats.summary()}", file=sys.stderr)
         print_analysis(result)
         if args.output_dir is not None:
             from f1_telemetry.analysis_output import write_analysis_bundle

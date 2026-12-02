@@ -198,11 +198,16 @@ class CompositeFrameNormalizer:
 
 
 def normalize_composite_capture(
-    path: str | Path, *, allow_truncated_tail: bool = False,
+    path: str | Path, *, allow_truncated_tail: bool = False, records: Iterable[CaptureRecord] | None = None,
 ) -> CompositeNormalizationResult:
-    """Decode both optional channels in the same capture pass as the unchanged core."""
+    """Decode both optional channels in the same capture pass as the unchanged core.
+
+    ``records`` optionally supplies the same record stream (see normalize_capture).
+    """
+    if records is None:
+        records = iter_capture(path, allow_truncated_tail=allow_truncated_tail)
     normalizer = CompositeFrameNormalizer()
-    for record in iter_capture(path, allow_truncated_tail=allow_truncated_tail):
+    for record in records:
         normalizer.accept(record)
     return normalizer.finish()
 

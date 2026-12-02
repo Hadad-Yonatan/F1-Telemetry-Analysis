@@ -7,7 +7,7 @@ import csv
 from collections import Counter
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from typing import Sequence
+from typing import Iterable, Sequence
 
 from f1_telemetry.capture_format import (
     CaptureFormatError,
@@ -206,11 +206,18 @@ def normalize_capture(
     path: str | Path,
     *,
     allow_truncated_tail: bool = False,
+    records: Iterable[CaptureRecord] | None = None,
 ) -> NormalizationResult:
-    """Decode and join all supported player-car frames in a capture."""
+    """Decode and join all supported player-car frames in a capture.
+
+    ``records`` lets a caller supply the same record stream from a reader that
+    also hashes the file (the analysis cache); it never changes the result.
+    """
+    if records is None:
+        records = iter_capture(path, allow_truncated_tail=allow_truncated_tail)
     normalizer = FrameNormalizer()
     samples: list[NormalizedSample] = []
-    for record in iter_capture(path, allow_truncated_tail=allow_truncated_tail):
+    for record in records:
         sample = normalizer.accept(record)
         if sample is not None:
             samples.append(sample)
