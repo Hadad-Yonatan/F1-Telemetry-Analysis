@@ -1,0 +1,36 @@
+/* Settings page additions; shared tokens and components live in library.css. */
+.port-form label { display: block; font-weight: 700; margin-bottom: .4rem; }
+.port-form__row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.port-form__row input { flex: 0 1 9rem; width: 9rem; font: 700 1.35rem/1 var(--font-board); letter-spacing: .02em; }
+.port-form__row input[aria-invalid="true"] { border-color: var(--live); box-shadow: inset 0 0 0 1px var(--live); }
+.port-form .fine { margin-top: .6rem; }
+.form-message { margin: .6rem 0 0; min-height: 1.4em; color: var(--attention-ink); }
+.form-message:empty { min-height: 0; margin: 0; }
+.form-message[data-tone="done"] { color: var(--done-ink); }
+.form-message[data-tone="error"], #rebuild-error { color: var(--live-ink); }
+
+.xbox-steps { list-style: none; counter-reset: step; margin: .75rem 0 1rem; padding: 0; }
+.xbox-steps li { counter-increment: step; display: grid; grid-template-columns: 2rem minmax(9rem, 14rem) 1fr; gap: .15rem 1rem;
+  align-items: baseline; padding: .7rem 0; border-top: 1px solid var(--line); margin: 0; }
+.xbox-steps li::before { content: counter(step); grid-column: 1; grid-row: 1; font: 700 1.15rem/1 var(--font-board); color: var(--attention-ink); }
+.xbox-steps__key { grid-column: 2; grid-row: 1; font-weight: 700; }
+.xbox-steps__value { grid-column: 3; grid-row: 1; font: 700 1.25rem/1.1 var(--font-board); overflow-wrap: anywhere; }
+.xbox-steps__value.mono { font-family: var(--font-data); font-size: 1.05rem; }
+.xbox-steps li .fine { grid-column: 2 / -1; grid-row: 2; }
+
+.storage-table th[scope="row"] .fine { margin-top: .15rem; font-weight: 400; }
+.storage-warning { display: block; color: var(--attention-ink); font-size: .875rem; }
+.path { overflow-wrap: anywhere; }
+
+.rebuild-row { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0 .5rem; }
+.rebuild-status p { margin: .5rem 0 0; }
+.rebuild-status__stage { font: 600 1.15rem/1.3 var(--font-board); }
+.rebuild-status__result[data-state="completed"] { color: var(--done-ink); }
+.rebuild-status__result[data-state="failed"], .rebuild-status__result[data-state="error"],
+.rebuild-status__result[data-state="interrupted"] { color: var(--live-ink); }
+
+@media (max-width: 40rem) {
+  .xbox-steps li { grid-template-columns: 1.75rem 1fr; }
+  .xbox-steps li .xbox-steps__value { grid-column: 2; grid-row: 2; }
+  .xbox-steps li .fine { grid-column: 2; grid-row: 3; }
+}

@@ -69,6 +69,14 @@ RECOVERING = ("Recovering: a previous analysis is still stopping. Nothing new ca
 FINISHING = "Finishing: the result is being saved and can no longer be cancelled."
 
 
+SETTINGS_FILENAME = "settings.json"
+SETTINGS_VERSION = 1
+
+
+def valid_udp_port(value) -> bool:
+    return type(value) is int and 1 <= value <= 65535
+
+
 class AppError(Exception):
     def __init__(self, message: str, status: int = 503):
         super().__init__(message)
@@ -113,9 +121,11 @@ class FileLease:
 class RecordingRuntime:
     """One app instance and at most one receiver/probe, with caller-owned close."""
 
-    def __init__(self, data_root: str | Path = "data", *, udp_port: int = DEFAULT_PORT,
+    def __init__(self, data_root: str | Path = "data", *, udp_port: int | None = None,
                  connection_timeout: float = 15.0):
-        if type(udp_port) is not int or not 1 <= udp_port <= 65535:
+        # None uses the saved setting (default 20777); an explicit port overrides
+        # it for this run only and is never written to the settings file.
+        if udp_port is not None and not valid_udp_port(udp_port):
             raise ValueError("UDP port must be between 1 and 65535")
         if not 0 < connection_timeout <= 15:
             raise ValueError("Connection timeout must be greater than zero and at most 15 seconds")
@@ -130,7 +140,9 @@ class RecordingRuntime:
         self.database = self.state_dir / "app.sqlite3"
         self.library_database = self.root / "library" / "telemetry.sqlite3"
         self.operation_lock = self.state_dir / "operation.lock"
-        self.udp_port = udp_port
+        self.settings_file = self.state_dir / SETTINGS_FILENAME
+        self.udp_port_override = udp_port is not None
+        self.settings_warning = None
         self.connection_timeout = connection_timeout
         self._mutex = threading.RLock()
         self._active = None
@@ -153,6 +165,8 @@ class RecordingRuntime:
         self._recovery_thread = None
         self._instance = FileLease(self.state_dir / "server.lock")
         try:
+            saved = self._read_settings()
+            self.udp_port = udp_port if udp_port is not None else saved.get("udp_port", DEFAULT_PORT)
             self._migrate()
             # Recovery cannot claim old operations stopped while their lease is held.
             try:
@@ -181,6 +195,60 @@ class RecordingRuntime:
             current = path.stat()
             if (current.st_dev, current.st_ino) != identity:
                 raise AppError("The local data directory changed. Restart the app.")
+
+    def _read_settings(self) -> dict:
+        """Saved settings, or defaults with a warning when the file is unusable."""
+        safe_path(self.settings_file)
+        try:
+            fd = os.open(self.settings_file, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return {}
+        try:
+            with os.fdopen(fd, "rb") as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise ValueError("not a regular file")
+                value = json.loads(stream.read(4096))
+            if (type(value) is not dict or value.get("schema_version") != SETTINGS_VERSION
+                    or not valid_udp_port(value.get("udp_port"))):
+                raise ValueError("unsupported settings")
+            return {"udp_port": value["udp_port"]}
+        except (OSError, ValueError, UnicodeDecodeError):
+            self.settings_warning = ("Saved settings could not be read, so the default UDP port is used. "
+                                     "Save the port again to replace them.")
+            return {}
+
+    def set_udp_port(self, port) -> int:
+        """Persist the UDP port atomically; it applies to the next probe or recording.
+
+        A running operation keeps the port it was started with (its job snapshot).
+        """
+        if not valid_udp_port(port):
+            raise AppError("Enter a UDP port as a whole number from 1 to 65535.", 400)
+        with self._mutex:
+            if self._closing:
+                raise AppError("The app is shutting down.", 409)
+            self._check_directories()
+            data = json.dumps({"schema_version": SETTINGS_VERSION, "udp_port": port}).encode("ascii")
+            temporary = self.state_dir / f".{SETTINGS_FILENAME}.{uuid.uuid4().hex}.tmp"
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                safe_path(self.settings_file)
+                os.replace(temporary, self.settings_file)
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
+            directory = os.open(self.state_dir, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+            self.udp_port = port
+            self.settings_warning = None
+            return port
 
     def _connect(self):
         self._check_directories()
@@ -382,14 +450,14 @@ class RecordingRuntime:
                 def progress(snapshot):
                     self._progress(job, snapshot.stats, state=snapshot.state, records=snapshot.records_written)
                 result = record_capture(self.captures / job["filename"], stop_event=stop,
-                                        on_status=progress, port=self.udp_port,
+                                        on_status=progress, port=job["udp_port"],
                                         connection_timeout=self.connection_timeout)
                 state = result.status
                 message = {"saved": "Recording saved safely.", "cancelled": "Cancelled before recording; no capture was created.",
                            "timed_out": "Connection timed out. Check UDP Telemetry, the Mac IP address and the game's UDP port.",
                            "buffer_full": "Too much data arrived before connection verification. No capture was created."}[state]
             else:
-                with bind_udp_socket("0.0.0.0", self.udp_port) as udp:
+                with bind_udp_socket("0.0.0.0", job["udp_port"]) as udp:
                     result = check_connection(udp, timeout=self.connection_timeout, stop_event=stop,
                                               on_progress=lambda stats, remaining: self._progress(job, stats))
                 self._progress(job, result.stats)
