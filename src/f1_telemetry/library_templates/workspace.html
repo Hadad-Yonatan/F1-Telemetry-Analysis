@@ -82,6 +82,7 @@
   </ul>
 </section>
 {% include "workspace_findings.html" %}
+{% with channels = ("reference", "comparison", "delta") %}{% include "channel_key.html" %}{% endwith %}
 <iframe class="report-frame workspace-frame" id="workspace-frame" name="workspace-report" title="Driver analysis report"
         sandbox="allow-scripts allow-downloads" src="{{ frame_url }}"></iframe>
 <p class="fine workspace-hint">The report runs isolated from the app. Use Tab to move into it; arrow keys move the synchronized cursor on the charts and track map, and Escape resets the zoom.</p>
