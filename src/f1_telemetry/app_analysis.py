@@ -175,14 +175,15 @@ def reconcile_analysis_jobs(runtime, db) -> None:
             except (OSError, ValueError, sqlite3.Error, AppError):
                 job.update(state="failed", message="The analysis was interrupted while saving its result and "
                            "the result could not be recovered. Analyse the recording again.")
-                _set_capture_state(db, job["capture_id"], "failed")
             else:
                 job.update(state="ready", message="Analysis ready. Its result was recovered after the app restarted.")
-                _set_capture_state(db, job["capture_id"], "ready")
         else:
             job.update(state="interrupted", message="The app stopped before this analysis finished. "
                        "Nothing was saved; analyse the recording again when you are ready.")
-            _set_capture_state(db, job["capture_id"], "interrupted")
+        # A chosen-laps run never relabels a recording that already has results,
+        # unless it recovered a ready result (as when it finishes normally).
+        if job.get("reference_lap") is None or job["state"] == "ready":
+            _set_capture_state(db, job["capture_id"], job["state"])
         runtime._write(db, job)
 
 
@@ -366,6 +367,12 @@ class CaptureAnalysis:
             reference, comparisons = self._selection(laps, *selection)
             for result in results:
                 if (result["reference_lap"], result["comparison_laps"]) == (reference, comparisons):
+                    try:
+                        # Only a result that still verifies on disk is reused; a damaged
+                        # one is re-run, and publication sets the damaged copy aside.
+                        _verified(bundle_root(self.runtime) / result["bundle_id"], result["bundle_id"])
+                    except (OSError, ValueError):
+                        break
                     return {"job": None, "result": {**result, "message": "This selection already has a result."}}
             active = self.runtime.background_status()
             if active and active["kind"] == KIND and active["capture_id"] == capture_id and \

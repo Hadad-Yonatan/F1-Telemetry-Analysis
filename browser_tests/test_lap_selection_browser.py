@@ -266,8 +266,20 @@ class LapSelectionBrowserTests(unittest.TestCase):
         page.set_viewport_size({"width": 390, "height": 844})
         overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         self.assertLessEqual(overflow, 0)
-        # Every column, including Compare, fits without scrolling the lap table sideways.
-        self.assertLessEqual(page.locator("#lap-form .table-wrap").evaluate("node => node.scrollWidth - node.clientWidth"), 0)
+        # Every column, including Compare, fits without scrolling the lap table sideways,
+        # and no cell's content spills out of its cell.
+        wrap = page.locator("#lap-form .table-wrap")
+        self.assertLessEqual(wrap.evaluate("node => node.scrollWidth - node.clientWidth"), 0)
+        spill = "[...document.querySelectorAll('.lap-table th, .lap-table td')].filter(c => c.scrollWidth > c.clientWidth + 1).length"
+        self.assertEqual(page.evaluate(spill), 0)
+        # Font metrics differ between systems (CI's Linux monospace is wider): with deliberately
+        # wider text the table still never scrolls sideways.
+        cells = "document.querySelectorAll('.lap-table th, .lap-table td')"
+        page.evaluate(f"{cells}.forEach(cell => {{ cell.style.letterSpacing = '.08em'; }})")
+        self.assertLessEqual(wrap.evaluate("node => node.scrollWidth - node.clientWidth"), 0)
+        overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        self.assertLessEqual(overflow, 0)
+        page.evaluate(f"{cells}.forEach(cell => {{ cell.style.letterSpacing = ''; }})")
         expect(page.locator("#lap-run")).to_be_visible()
         self.lap(page, 3).get_by_role("radio").check()
         self.screenshot(page, "laps-narrow")

@@ -216,10 +216,11 @@ distinct (recording, reference, comparison set, engine) is its own immutable
 bundle in `data/analysis/`; earlier results are never replaced. An identical
 request returns the existing result without a new job when a bundle in the
 managed analysis folder with the current algorithm version has the same
-reference and comparison laps; while it is still running, it returns the
+reference and comparison laps and still verifies on disk (a damaged one is
+re-run, which sets it aside as below); while it is still running, it returns the
 running operation; a repeated request ID returns its original operation. Any
-other selection while an operation runs gets 409. A failed or cancelled
-selection run never changes the recording's analysis state.
+other selection while an operation runs gets 409. A failed, cancelled or
+restart-interrupted selection run never changes the recording's analysis state.
 
 If a result folder already exists under the same bundle ID but no longer
 verifies (damaged on disk), publication moves it aside, under the lease, to

@@ -290,6 +290,37 @@ class LapSelectionTests(unittest.TestCase):
         self.assertNotIn('name="csrf-token"', index)
         self.assertIn("Nothing on this page runs an analysis.", index)
 
+    def test_damaged_existing_result_is_rerun_instead_of_reused(self):
+        capture, capture_id, _ = self.analysed()
+        first = self.finished(self.choose(capture_id, 3, [1]).json["data"]["job"]["id"])
+        bundle = app_analysis.bundle_root(self.runtime) / first["bundle_id"]
+        (bundle / "report.md").write_text("tampered")
+        again = self.choose(capture_id, 3, [1])
+        self.assertEqual(again.status_code, 202, again.text)
+        done = self.finished(again.json["data"]["job"]["id"])
+        self.assertEqual((done["state"], done["bundle_id"]), ("ready", first["bundle_id"]), done)
+        self.assertIn("set aside", done["message"])
+        self.assertEqual(len([name for name in self.published() if name.startswith(app_analysis.QUARANTINE_PREFIX)]), 1)
+        self.assertEqual(files(bundle), self.direct(capture, "direct", reference_lap=3, comparison_laps=[1]))
+        # Once repaired, the identical selection is reused again without a new job.
+        jobs = self.analyze_jobs()
+        self.assertIsNone(self.choose(capture_id, 3, [1]).json["data"]["job"])
+        self.assertEqual(self.analyze_jobs(), jobs)
+
+    def test_restart_interrupting_a_selection_run_keeps_the_recording_analysed(self):
+        _, capture_id, _ = self.analysed()
+        final = self.finished(self.choose(capture_id, 3, [1]).json["data"]["job"]["id"])
+        self.runtime.close()
+        # The durable state a hard kill while the selection run was analysing leaves behind.
+        crashed = {**final, "state": "analysing", "bundle_id": None}
+        with closing(sqlite3.connect(self.runtime.database)) as db, db:
+            db.execute("UPDATE jobs SET state=?, snapshot=? WHERE id=?", ("analysing", json.dumps(crashed), final["id"]))
+        self.open()
+        self.assertEqual(self.job(final["id"])["state"], "interrupted")
+        self.assertEqual(rows(self.runtime.database, "SELECT analysis_state FROM captures WHERE id=?", capture_id),
+                         [("ready",)])
+        self.assertEqual(self.laps(capture_id).status_code, 200)
+
     # -- corrupt published result (Task 5 review CF1) --------------------------------
 
     def test_corrupt_published_result_is_set_aside_and_republished(self):

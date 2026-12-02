@@ -360,6 +360,14 @@ tbody th { overflow-wrap: break-word; min-width: 10rem; }
   .lap-table thead th { font-size: .8125rem; }
   .lap-table td.mono { font-size: .8125rem; }
   .lap-table .state-cell { min-width: 0; }
+  /* Fixed layout: the table can never be wider than its container, whatever the font metrics. */
+  .lap-table { table-layout: fixed; width: 100%; }
+  .lap-table thead th:nth-child(1) { width: 3rem; }
+  .lap-table thead th:nth-child(2) { width: 4.75rem; }
+  .lap-table thead th:nth-child(4) { width: 3.75rem; }
+  .lap-table thead th:nth-child(5) { width: 3.5rem; }
+  .lap-table th, .lap-table td { overflow-wrap: anywhere; }
+  .lap-table tbody th[scope="row"] { white-space: normal; }
   .lap-table__pick { width: auto; }
   .lap-choice .actions .btn { flex: 1 1 auto; }
 }
