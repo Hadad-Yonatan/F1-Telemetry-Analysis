@@ -192,32 +192,25 @@ class IndexRebuild:
         except (OSError, AppError):
             return failed_storage
 
-        old_roots, experiments, old_readable = [], (), True
-        if database.exists():
-            try:
-                with closing(library._open_database(database, read_only=True, allow_previous=True)) as old:
-                    old_roots = [Path(row[0]) for row in old.execute("SELECT root FROM bundles ORDER BY root")]
-                    if library._check_version(old, allow_previous=True) >= 4:
-                        experiments = library.experiment_references(old)
-            except (sqlite3.Error, library.LibraryError, OSError):
-                old_readable = False
-        seen = {path.resolve() for path in managed}
-        extra, dropped = [], 0
-        for path in old_roots:
-            if path.resolve() in seen:
-                continue
-            seen.add(path.resolve())
-            if os.path.lexists(path):
-                extra.append(path)
-            else:
-                dropped += 1  # Previously indexed result whose folder no longer exists.
-        roots = managed + extra
-        update(stage="Verifying and indexing results", results_total=len(roots), results_checked=0)
-        if stop.is_set():
-            return cancelled
-
         try:
+            # The folder list is read under the writer lock, as the CLI rebuild does,
+            # so an import that finishes before the lock is taken is included.
             with library._writer_lock(database):
+                old_roots, experiments, old_readable = self._previous(library, database)
+                seen = {path.resolve() for path in managed}
+                extra, dropped = [], 0
+                for path in old_roots:
+                    if path.resolve() in seen:
+                        continue
+                    seen.add(path.resolve())
+                    if os.path.lexists(path):
+                        extra.append(path)
+                    else:
+                        dropped += 1  # Previously indexed result whose folder no longer exists.
+                roots = managed + extra
+                update(stage="Verifying and indexing results", results_total=len(roots), results_checked=0)
+                if stop.is_set():
+                    return cancelled
                 self._clean_leftovers(database.parent)
                 with tempfile.TemporaryDirectory(prefix=REBUILD_PREFIX, dir=database.parent) as scratch:
                     staged = Path(scratch) / "library.sqlite3"
@@ -229,9 +222,10 @@ class IndexRebuild:
                         try:
                             imported += library._import_bundles(staged, [root])[0]
                         except ValueError as error:  # BundleError and LibraryError
-                            return ("failed", f"Result {number} of {len(roots)} failed verification "
-                                    f"({_reason(error)}). Nothing was changed; the previous session index was "
-                                    "kept.", None)
+                            return ("failed", f"Rebuild stopped: result {number} of {len(roots)}, "
+                                    f"“{_label(root, results)}”, failed verification ({_reason(error)}). "
+                                    "Every result must pass, so nothing was changed and the previous session "
+                                    "index was kept. Check that result folder, then rebuild again.", None)
                         update(results_checked=number)
                     if experiments:
                         update(stage="Keeping setup experiments")
@@ -270,6 +264,20 @@ class IndexRebuild:
         return "completed", " ".join([summary, *notes]), None
 
     @staticmethod
+    def _previous(library, database: Path):
+        """Folders and setup experiments of the current index; callers hold the writer lock."""
+        if not database.exists():
+            return [], (), True
+        try:
+            with closing(library._open_database(database, read_only=True, allow_previous=True)) as old:
+                roots = [Path(row[0]) for row in old.execute("SELECT root FROM bundles ORDER BY root")]
+                experiments = (library.experiment_references(old)
+                               if library._check_version(old, allow_previous=True) >= 4 else ())
+            return roots, experiments, True
+        except (sqlite3.Error, library.LibraryError, OSError):
+            return [], (), False
+
+    @staticmethod
     def _clean_leftovers(directory: Path):
         # Callers hold the operation lease and the library writer lock, so any
         # scratch folder with our prefix belongs to an interrupted earlier rebuild.
@@ -304,6 +312,14 @@ class IndexRebuild:
             os.fsync(directory)
         finally:
             os.close(directory)
+
+
+def _label(root: Path, results: Path) -> str:
+    """A result's folder name for the summary: relative inside the app's folder, else its own name."""
+    try:
+        return f"{results.name}/{root.relative_to(results)}"
+    except ValueError:
+        return root.name
 
 
 def _reason(error) -> str:
@@ -364,4 +380,3 @@ def register_settings(app, runtime, *, token, run, body, response):
     app.add_url_rule("/api/app/v1/settings/udp-port", "app_settings_udp_port", save_port, methods=["POST"])
     app.add_url_rule("/api/app/v1/index/rebuild", "app_index_rebuild", start_rebuild, methods=["POST"])
     return rebuild
-

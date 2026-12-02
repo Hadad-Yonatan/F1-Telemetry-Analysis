@@ -82,7 +82,7 @@
 <section class="panel" aria-labelledby="index-heading" id="rebuild-panel"
   {%- if job %} data-job-id="{{ job.id }}" data-job-state="{{ job.state }}"{% endif %}>
   <h2 id="index-heading">Session index</h2>
-  <p>The session index lists your analysed sessions. Rebuilding checks every saved analysis result and builds a fresh index from the results that pass. The current index is replaced only when the new one is complete and verified; if anything fails or you cancel, it stays as it is.</p>
+  <p>The session index lists your analysed sessions. Rebuilding checks every saved analysis result and builds a fresh index from them. Every result must pass: if one fails verification, the rebuild stops, names that result and keeps the current index as it is. The current index is replaced only when the new one is complete and verified, and cancelling also keeps it.</p>
   <div class="rebuild-row">
     <button class="btn" type="button" id="rebuild-start">Rebuild index</button>
     <button class="btn btn--quiet" type="button" id="rebuild-cancel" hidden>Cancel rebuild</button>

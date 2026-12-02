@@ -9,6 +9,7 @@ import socket
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import uuid
 from contextlib import closing
@@ -336,6 +337,26 @@ class SettingsApiTests(unittest.TestCase):
         self.assertIn("1 previously indexed result no longer on disk was removed", final["message"])
         self.assertEqual(indexed(self.runtime.library_database), sorted({managed, verify_bundle(kept).bundle_id}))
 
+    def test_import_finishing_while_rebuild_waits_for_the_writer_lock_is_kept(self):
+        managed = self.result("one")
+        external = self.fixture("cli")
+        database = self.runtime.library_database
+        lock = library._writer_lock(database)
+        lock.__enter__()
+        try:
+            result = self.rebuild()
+            self.assertEqual(result.status_code, 202, result.text)
+            job_id = result.json["data"]["job"]["id"]
+            time.sleep(0.3)
+            self.assertEqual(self.job(job_id)["stage"], "Finding saved results")
+            # A CLI import that holds the writer lock and commits while the rebuild waits.
+            library._import_bundles(database, [external])
+        finally:
+            lock.__exit__(None, None, None)
+        final = wait_for(lambda: (value := self.job(job_id))["state"] in TERMINAL and value, timeout=20)
+        self.assertEqual(final["state"], "completed", final["message"])
+        self.assertEqual(indexed(database), sorted({managed, verify_bundle(external).bundle_id}))
+
     def test_empty_roots_rebuild_to_an_empty_verified_index(self):
         final = self.finished_rebuild()
         self.assertEqual(final["state"], "completed", final["message"])
@@ -353,6 +374,7 @@ class SettingsApiTests(unittest.TestCase):
         final = self.finished_rebuild()
         self.assertEqual(final["state"], "failed")
         self.assertIn("previous session index was kept", final["message"])
+        self.assertIn("“analysis/two”", final["message"])
         self.assertNotIn(str(self.root), final["message"])
         self.assertEqual(digest(self.runtime.library_database), before)
         self.assertEqual(indexed(self.runtime.library_database), [good])
