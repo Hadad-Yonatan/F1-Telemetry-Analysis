@@ -43,7 +43,8 @@ changed):
   `time_loss_s` first (ties in track order). Labels are the report's own: the
   corner-catalog name (`format_corner_label`, from the verified
   `analysis.json` selected layout) with its distance range, or on an
-  uncalibrated layout `Sector N, a–b m` only. Each region discloses its trace
+  uncalibrated layout `Sector N, a–b m` only. Region distance ranges read in
+  whole metres (`1825–2100 m`); the bundle's values are not changed. Each region discloses its trace
   evidence (minimum speed, mean throttle/brake, the analysis's descriptive
   labels). A lap with no regions says so plainly.
 - **Deeper evidence** (collapsed, below the report): braking-event counts
@@ -58,7 +59,12 @@ changed):
 `#comparison=<lap>&region=<index>` (`index` is the region's position in
 `loss_regions`, as in the report). The report reads that fragment on load and
 on `hashchange`, switches comparison, zooms to the same range as its own region
-buttons, and clears the fragment so the link can be used again.
+buttons, clears the fragment so the link can be used again, then scrolls the
+report to its charts. The fragment is cleared with `history.replaceState`
+(no scroll, no `hashchange`, no history entry); if the sandboxed document
+refuses that, it falls back to `location.replace("#")`. Clearing happens
+before the scroll because an empty fragment scrolls to the top (Fix 14A:
+links previously landed at the top of the report).
 `workspace.js` replaces only the frame's URL fragment (no reload, no history
 entry) and moves focus to the frame; without it the plain link still works.
 This is a one-way URL fragment, not a message channel. The page's only action
@@ -76,7 +82,14 @@ a different lap selection.
 The frame is `sandbox="allow-scripts allow-downloads"` (no
 `allow-same-origin`), loads `/artifacts/<bundle-id>/report.html?embed=1` and
 receives the existing artifact CSP (`sandbox allow-scripts allow-downloads;
-default-src 'none'; connect-src 'none'; …`). The report therefore runs in an
+default-src 'none'; connect-src 'none'; …`). `?embed=1` is the view URL: it is
+served inline (no `Content-Disposition`) to the frame and when the same URL is
+opened on its own — Cmd-click on a chart link, a new tab or a typed URL — as
+long as any fetch metadata says same-origin or user-initiated (`Sec-Fetch-Site`
+`same-origin`/`none`, `Sec-Fetch-Dest` `iframe`/`document`, or no metadata).
+The CSP sandbox applies there too, so a top-level report is equally an opaque
+origin. Requests without `embed=1` (the Download link has none), cross-site or
+same-site requests and every other artifact stay attachments. The report therefore runs in an
 opaque origin, cannot read the app page, cookies or the mutation token (the
 workspace page carries no token) and cannot make network requests; app
 mutations additionally require same-origin `Origin` and the CSRF token. The
@@ -88,7 +101,11 @@ Charts, track map, shared cursor, zoom and reset, comparison switching and
 loss-region navigation are the report's own; the workspace adds no chart or
 analysis code. Task 8 adds only the fragment reader to `report.js` and the
 navigation marker `<meta>` to `html_report.py`, so newly generated
-`report.html` bytes differ from earlier ones; analysis values do not. The
+`report.html` bytes differ from earlier ones; analysis values do not. Fix 14A
+changes the fragment reader again (scroll after clearing), so `report.html`
+bytes change once more for newly generated reports only; existing verified
+reports keep their bytes and earlier behaviour. `REPORT_VERSION` is not bumped,
+as in Task 8. The
 report scrolls inside its frame, which fills most of the viewport; the page
 has no horizontal overflow at 1440×900, 1280×800 or 390×844. Keyboard users
 Tab from the controls into the frame and use the report's keys (arrow keys,
