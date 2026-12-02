@@ -16,6 +16,7 @@ from flask import jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
+from f1_telemetry.app_inventory import CaptureInventory
 from f1_telemetry.app_runtime import AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.library import init_library
 from f1_telemetry.library_web import create_app as create_library_app
@@ -34,6 +35,12 @@ STATE_LABELS = {
     "timed_out": "Connection timed out", "buffer_full": "Connection buffer full",
     "error": "Operation failed", "interrupted": "Previous operation interrupted",
 }
+
+INVENTORY_STATES = (
+    ("unverified", "Unverified"), ("verifying", "Verifying"), ("verified", "Verified"),
+    ("invalid", "Invalid"), ("interrupted", "Interrupted"), ("recording", "Recording"),
+    ("unanalysed", "Unanalysed"), ("ready", "Analysis ready"), ("failed", "Analysis failed"),
+)
 
 
 def format_duration(seconds) -> str:
@@ -58,6 +65,7 @@ def create_app(runtime: RecordingRuntime):
     app = create_library_app(runtime.library_database, sessions_path="/sessions")
     app.config["MAX_CONTENT_LENGTH"] = 1024
     app.extensions["recording_runtime"] = runtime
+    inventory = CaptureInventory(runtime)
     token = secrets.token_urlsafe(32)
 
     def response(data, status=200):
@@ -96,7 +104,10 @@ def create_app(runtime: RecordingRuntime):
         except (AppError, sqlite3.Error, OSError):
             job, available = None, False
         return {"app_shell": True, "app_status": job, "app_status_available": available,
-                "udp_port": runtime.udp_port, "state_labels": STATE_LABELS}
+                "udp_port": runtime.udp_port, "state_labels": STATE_LABELS,
+                "terminal_states": TERMINAL, "inventory_states": INVENTORY_STATES,
+                # Only pages that host mutations (Record, Sessions) receive the token.
+                "csrf_token": token if request.endpoint in ("recording_page", "sessions") else None}
 
     app.jinja_env.filters["duration"] = format_duration
     app.jinja_env.filters["clock"] = format_clock
@@ -162,6 +173,25 @@ def create_app(runtime: RecordingRuntime):
                 raise AppError("Operation not found.", 404)
             return response({"job": job})
         return run(read)
+
+    @app.get("/api/app/v1/captures")
+    def captures():
+        return run(lambda: response(inventory.list()))
+
+    @app.post("/api/app/v1/captures/<capture_id>/name")
+    def rename_capture(capture_id):
+        return run(lambda: response({"capture": inventory.rename(capture_id, body({"display_name"})["display_name"])}))
+
+    @app.post("/api/app/v1/captures/<capture_id>/archive")
+    def archive_capture(capture_id):
+        return run(lambda: response({"capture": inventory.set_archived(capture_id, body({"archived"})["archived"])}))
+
+    @app.post("/api/app/v1/captures/<capture_id>/verify")
+    def verify_capture(capture_id):
+        def create():
+            job = inventory.verify(capture_id, body({"request_id"})["request_id"])
+            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+        return run(create)
 
     @app.post("/api/app/v1/<kind>")
     def start(kind):

@@ -94,10 +94,41 @@ Responses are schema 1 envelopes with `data` or `error`.
 - `POST /api/app/v1/probe` or `/record`: JSON containing only a 32-character
   lowercase hexadecimal `request_id`, plus Origin and X-CSRF-Token headers.
 - `POST /api/app/v1/jobs/<id>/stop`: empty JSON object and the same authority.
+- `GET /api/app/v1/captures`: cheap enumeration of the managed capture folder
+  merged with the registry, plus the running verification, if any.
+- `POST /api/app/v1/captures/<id>/name`: `{"display_name": text|null}`.
+- `POST /api/app/v1/captures/<id>/archive`: `{"archived": true|false}`.
+- `POST /api/app/v1/captures/<id>/verify`: `{"request_id": ...}`; cancel with
+  the jobs stop endpoint.
 
 No percentage is invented; stages, packet/byte counts and elapsed time are
 reported. Success of the underlying recording service is not exposed as Saved
 until the metadata transaction also succeeds.
+
+## Recording inventory
+
+The Sessions page lists raw recordings from the fixed managed capture folder
+(`data/captures`). Listing uses the read-only `discover_captures` service: it
+never reads file contents, skips symlinks/nonregular/unsafe names, excludes the
+active recording, and registers newly seen files under random opaque 32-hex IDs
+that are independent of file names and session UIDs. App-state schema version 2
+(a single-transaction migration from version 1) adds `display_name`, a reversible
+`archived` flag, a reserved `analysis_state` and `first_seen` to `captures`, and a
+`capture_verifications` table of bounded metadata (no raw bytes). Titles and
+archive never rename, move or delete raw files; there is no deletion.
+
+Verification runs `inspect_capture` as a background operation that holds the
+app-wide operation lease for its entire lifetime: any other recording, check or
+verification gets 409, a repeated request ID returns the same operation, refresh
+or tab close does not cancel it, and graceful shutdown cancels it. Its result and
+final job state commit in one transaction, and only if no cancel was accepted
+first. Changed, cancelled or failed runs store nothing. Stored metadata records
+the file's device, inode, size and mtime and is deleted as soon as any of them
+differs on a later listing. Multi-session, conflicting or malformed session
+evidence and truncated/CRC-failing files are shown as Invalid with the reason.
+Analysis results are linked when a library bundle's capture SHA-256 equals the
+verified file digest. Verification jobs are not shown on the recording status
+board, which remains about recording and connection checks.
 
 ## Verification boundary
 

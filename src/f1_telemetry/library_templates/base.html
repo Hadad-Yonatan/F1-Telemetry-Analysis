@@ -12,7 +12,7 @@
 {%- elif endpoint in ('settings_page', 'experiments', 'experiment_detail') %}{% set section = 'settings' %}
 {%- elif endpoint %}{% set section = 'sessions' %}
 {%- else %}{% set section = '' %}{% endif %}
-<body data-section="{{ section }}">
+<body data-section="{{ section }}"{% if app_shell %} data-terminal="{{ terminal_states|join(' ') }}"{% endif %}>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="shell masthead__row">

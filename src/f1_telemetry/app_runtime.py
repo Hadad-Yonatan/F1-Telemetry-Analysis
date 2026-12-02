@@ -24,7 +24,44 @@ from f1_telemetry.probe import DEFAULT_PORT, bind_udp_socket, check_connection
 
 
 ID = re.compile(r"[0-9a-f]{32}")
-TERMINAL = {"saved", "completed", "cancelled", "timed_out", "buffer_full", "error", "interrupted"}
+TERMINAL = ("saved", "completed", "cancelled", "timed_out", "buffer_full", "error", "interrupted")
+RECORDING_KINDS = ("probe", "record")
+APP_STATE_VERSION = 2
+
+_SCHEMA_V1 = """
+    CREATE TABLE IF NOT EXISTS captures (
+        id TEXT PRIMARY KEY, basename TEXT UNIQUE NOT NULL, state TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS jobs (
+        id TEXT PRIMARY KEY, request_id TEXT UNIQUE NOT NULL,
+        kind TEXT NOT NULL, capture_id TEXT REFERENCES captures(id),
+        state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+        snapshot TEXT NOT NULL
+    );
+"""
+
+# Version 2 adds browser inventory metadata. Raw bytes are never stored; a
+# verification row describes one observed file identity and is deleted when
+# that identity changes. Archive is a reversible flag, never a deletion.
+_MIGRATE_V2 = """
+    ALTER TABLE captures ADD COLUMN display_name TEXT;
+    ALTER TABLE captures ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1));
+    ALTER TABLE captures ADD COLUMN analysis_state TEXT;
+    ALTER TABLE captures ADD COLUMN first_seen REAL;
+    CREATE TABLE capture_verifications (
+        capture_id TEXT PRIMARY KEY REFERENCES captures(id),
+        status TEXT NOT NULL, reason TEXT, support TEXT NOT NULL,
+        device INTEGER NOT NULL, inode INTEGER NOT NULL, size_bytes INTEGER NOT NULL,
+        modified_unix_ns TEXT NOT NULL, sha256 TEXT, created_unix_ns TEXT,
+        observed_duration_ns TEXT, session_uid TEXT, track_id INTEGER,
+        track_length_m INTEGER, session_type INTEGER, session_mode TEXT,
+        records INTEGER NOT NULL, payload_bytes INTEGER NOT NULL,
+        verified_at REAL NOT NULL
+    );
+"""
+
+
+BACKGROUND_BUSY = "A recording is being verified. Wait for it to finish or cancel it in Sessions."
 
 
 class AppError(Exception):
@@ -99,6 +136,12 @@ class RecordingRuntime:
         self._started = 0.0
         self._last_traffic = None
         self._packets_seen = 0
+        # One background (non-recording) operation, e.g. capture verification.
+        self._background = None
+        self._background_stop = None
+        self._background_thread = None
+        self._background_started = 0.0
+        self._background_last = None
         self._instance = FileLease(self.state_dir / "server.lock")
         try:
             # Recovery cannot claim old operations stopped while their lease is held.
@@ -129,20 +172,12 @@ class RecordingRuntime:
     def _initialize(self):
         with closing(self._connect()) as db, db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1):
+            if version not in (0, 1, APP_STATE_VERSION):
                 raise AppError("Unsupported app-state version. Keep your data and use a compatible app.")
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS captures (
-                    id TEXT PRIMARY KEY, basename TEXT UNIQUE NOT NULL, state TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS jobs (
-                    id TEXT PRIMARY KEY, request_id TEXT UNIQUE NOT NULL,
-                    kind TEXT NOT NULL, capture_id TEXT REFERENCES captures(id),
-                    state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
-                    snapshot TEXT NOT NULL
-                );
-                PRAGMA user_version=1;
-            """)
+            if version < APP_STATE_VERSION:
+                # One transaction: a failed migration leaves the previous version intact.
+                db.executescript(f"BEGIN; {_SCHEMA_V1} {_MIGRATE_V2} "
+                                 f"PRAGMA user_version={APP_STATE_VERSION}; COMMIT;")
             rows = db.execute("SELECT snapshot FROM jobs").fetchall()
             for row in rows:
                 job = json.loads(row["snapshot"])
@@ -154,7 +189,8 @@ class RecordingRuntime:
     def _write(db, job):
         db.execute("UPDATE jobs SET state=?, updated=?, snapshot=? WHERE id=?",
                    (job["state"], time.time(), json.dumps(job), job["id"]))
-        if job["capture_id"]:
+        # Only a recording owns its capture's recording state.
+        if job["capture_id"] and job["kind"] == "record":
             db.execute("UPDATE captures SET state=? WHERE id=?", (job["state"], job["capture_id"]))
 
     def _load(self, *, job_id=None, request_id=None):
@@ -164,13 +200,23 @@ class RecordingRuntime:
             elif request_id is not None:
                 row = db.execute("SELECT snapshot FROM jobs WHERE request_id=?", (request_id,)).fetchone()
             else:
-                row = db.execute("SELECT snapshot FROM jobs ORDER BY updated DESC, id DESC LIMIT 1").fetchone()
+                # The shared status board reports recording work only.
+                row = db.execute("SELECT snapshot FROM jobs WHERE kind IN (?, ?) "
+                                 "ORDER BY updated DESC, id DESC LIMIT 1", RECORDING_KINDS).fetchone()
             return json.loads(row["snapshot"]) if row else None
 
     def status(self, job_id=None):
         with self._mutex:
             if job_id is not None and not ID.fullmatch(job_id):
                 raise AppError("Invalid operation identifier.", 400)
+            if job_id is not None:
+                background = self._background
+                if background is not None and background["id"] == job_id:
+                    result = copy.deepcopy(background)
+                    result["elapsed_seconds"] = round(time.monotonic() - self._background_started, 1)
+                    return result
+                if self._background_last is not None and self._background_last["id"] == job_id:
+                    return copy.deepcopy(self._background_last)
             job = self._active if self._active and job_id in (None, self._active["id"]) else None
             if job is None:
                 job = self._last if self._last and job_id in (None, self._last["id"]) else self._load(job_id=job_id)
@@ -193,6 +239,8 @@ class RecordingRuntime:
                 return self.status(previous["id"])
             if self._active is not None:
                 raise AppError("Stop the current operation before starting another.", 409)
+            if self._background is not None:
+                raise AppError(BACKGROUND_BUSY, 409)
             lease = FileLease(self.operation_lock)
             job = None
             try:
@@ -205,7 +253,8 @@ class RecordingRuntime:
                            receiving_stale=True)
                 with closing(self._connect()) as db, db:
                     if capture_id:
-                        db.execute("INSERT INTO captures VALUES (?, ?, ?)", (capture_id, job["filename"], "waiting"))
+                        db.execute("INSERT INTO captures (id, basename, state, first_seen) VALUES (?, ?, ?, ?)",
+                                   (capture_id, job["filename"], "waiting", job["created"]))
                     db.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                (job["id"], request_id, kind, capture_id, job["state"], job["created"],
                                 job["created"], json.dumps(job)))
@@ -234,6 +283,13 @@ class RecordingRuntime:
             job = self.status(job_id)
             if job is None:
                 raise AppError("Operation not found.", 404)
+            background = self._background
+            if background is not None and background["id"] == job_id:
+                if background["state"] not in TERMINAL and background["state"] != "stopping":
+                    background.update(state="stopping", stage="Cancelling",
+                                      message="Cancelling; nothing from this run will be saved.")
+                    self._background_stop.set()
+                return self.status(job_id)
             if self._active and self._active["id"] == job_id:
                 self._active.update(state="stopping", message="Stopping safely; waiting for the recording to close.")
                 self._stop.set()
@@ -304,12 +360,95 @@ class RecordingRuntime:
                 self._stop = None
                 self._thread = None
 
+    def start_background(self, kind, request_id, capture_id, fields, work):
+        """Run one non-recording operation holding the app-wide operation lease.
+
+        ``work(job, stop, update)`` runs on a worker thread and returns
+        ``(state, message, persist)``. ``persist(db)``, when given, is committed
+        in the same transaction as the final job state, and only if no cancel
+        was accepted first: cancellation never stores partial results.
+        """
+        if kind in RECORDING_KINDS or not isinstance(request_id, str) or not ID.fullmatch(request_id):
+            raise AppError("Expected a valid request identifier.", 400)
+        with self._mutex:
+            if self._closing:
+                raise AppError("The app is shutting down.", 409)
+            previous = self._load(request_id=request_id)
+            if previous:
+                if previous["kind"] != kind or previous["capture_id"] != capture_id:
+                    raise AppError("That request identifier was already used for another operation.", 409)
+                return self.status(previous["id"])
+            if self._active is not None:
+                raise AppError("Stop the current recording or connection check first.", 409)
+            if self._background is not None:
+                raise AppError(BACKGROUND_BUSY, 409)
+            lease = FileLease(self.operation_lock)
+            try:
+                job = dict(id=uuid.uuid4().hex, kind=kind, capture_id=capture_id, created=time.time(),
+                           elapsed_seconds=0, **fields)
+                with closing(self._connect()) as db, db:
+                    db.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                               (job["id"], request_id, kind, capture_id, job["state"], job["created"],
+                                job["created"], json.dumps(job)))
+                stop = threading.Event()
+                thread = threading.Thread(target=self._run_background, args=(job, stop, lease, work),
+                                          name=f"app-{kind}", daemon=False)
+                self._background, self._background_stop = job, stop
+                self._background_started = time.monotonic()
+                self._background_thread = thread
+                thread.start()
+                return self.status(job["id"])
+            except BaseException:
+                if self._background is not None and self._background_thread is not None \
+                        and not self._background_thread.is_alive():
+                    self._background = self._background_stop = self._background_thread = None
+                lease.close()
+                raise
+
+    def _update_background(self, job, **values):
+        with self._mutex:
+            if self._background is job:
+                job.update(values)
+
+    def _run_background(self, job, stop, lease, work):
+        state, message, persist = "error", "The operation failed. Original recordings were kept.", None
+        try:
+            state, message, persist = work(job, stop, lambda **values: self._update_background(job, **values))
+        except Exception:
+            state, message, persist = "error", "The operation failed. Original recordings were kept.", None
+        except BaseException:
+            state, message, persist = "interrupted", "The operation was interrupted. Nothing was saved.", None
+        finally:
+            with self._mutex:
+                if stop.is_set() and state not in ("error", "interrupted"):
+                    # A cancel accepted before this point always wins over publication.
+                    state, message, persist = "cancelled", "Cancelled. Nothing from this run was saved.", None
+                final = {**job, "state": state, "message": message, "stage": None,
+                         "elapsed_seconds": round(time.monotonic() - self._background_started, 1)}
+                try:
+                    with closing(self._connect()) as db, db:
+                        if persist is not None:
+                            persist(db)
+                        self._write(db, final)
+                except (OSError, sqlite3.Error, AppError):
+                    final.update(state="error", message="The result could not be saved. Original recordings were kept. Retry the operation.")
+                self._background_last = final
+                self._background = self._background_stop = self._background_thread = None
+                lease.close()
+
+    def background_status(self):
+        """The running non-recording operation, if any, with elapsed time."""
+        with self._mutex:
+            return self.status(self._background["id"]) if self._background is not None else None
+
     def close(self):
         with self._mutex:
             self._closing = True
-            thread = self._thread
-            if self._stop:
-                self._stop.set()
-        if thread is not None:
-            thread.join()
+            threads = [self._thread, self._background_thread]
+            for event in (self._stop, self._background_stop):
+                if event:
+                    event.set()
+        for thread in threads:
+            if thread is not None:
+                thread.join()
         self._instance.close()

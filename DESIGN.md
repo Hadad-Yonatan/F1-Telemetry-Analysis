@@ -96,6 +96,12 @@ clock time. Modes as words (`Time Trial`). Unknown values read `Unavailable` or
 - Tables sit in a plate with a scroll container; long first-column names wrap.
 - Sessions filters: a disclosure with an active-filter count in the full app;
   expanded in the standalone library server.
+- Sessions in the full app starts with **Recordings** (the raw inventory): inline
+  search/state/track/show filters, a table with Unknown for unverified metadata,
+  state words (Unverified, Verifying, Verified, Invalid + reason, Interrupted,
+  Recording) and analysis words (Unanalysed, Analysis ready, Analysis failed).
+  A running verification shows an attention-framed panel with a `Verify` plate,
+  stage, elapsed time, record/byte counts (no percentage) and Cancel.
 - Placeholders for later features state plainly what is not available and link
   only to working features. No disabled fake controls.
 
@@ -109,5 +115,5 @@ animation and transitions.
 
 Full-app pages load only same-origin scripts/fonts/styles (no inline script, no
 external requests). The report frame stays sandboxed without same-origin access.
-Never render a CSRF token outside the Record page; never add mutations to the
-status strip.
+Render the CSRF token only on pages that host mutations (Record, and Sessions
+for recording rename/archive/verify); never add mutations to the status strip.
