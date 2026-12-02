@@ -16,9 +16,11 @@ Recordings continue when the browser refreshes or closes. Incoming traffic
 becomes stale after three seconds of silence, but this does not stop recording.
 A successful probe is labelled as the last check result, not a continuous monitor.
 
-`--port`, `--udp-port` and `--data-dir` are server startup options. Browser requests
-cannot choose filesystem paths, upload files, change receiver configuration or
-execute shell commands. HTTP host choices are loopback only. The optional extra
+`--port`, `--udp-port` and `--data-dir` are server startup options; `--udp-port`
+overrides the saved UDP port for that run only. The only receiver setting a
+browser request can change is the UDP port for the next connection check or
+recording, from Settings (see `docs/local-settings-v1.md`). Browser requests
+cannot choose filesystem paths, upload files or execute shell commands. HTTP host choices are loopback only. The optional extra
 remains separate from the core offline analyzer. The double-click launcher and
 full session-management interface are later tasks.
 
@@ -33,12 +35,13 @@ operation; only the Record page offers Start, Check connection and Stop. If the
 status endpoint cannot be reached, the board says so instead of claiming that a
 recording stopped.
 
-Settings is deliberately read-only in this version. The Analysis page itself
-runs nothing: it explains how to start an analysis from Sessions and lists the
-analysed recordings, each linking to its Choose laps page
-(`/analysis/<capture-id>`, see "Choosing laps and reference"). Settings shows the UDP port and storage folders the app was started with, and
-links to the experimental Setup experiments pages, which are outside the
-primary Time Trial navigation. Editable settings are a later task.
+The Analysis page itself runs nothing: it explains how to start an analysis
+from Sessions and lists the analysed recordings, each linking to its Choose laps
+page (`/analysis/<capture-id>`, see "Choosing laps and reference"). Settings
+changes the UDP port used by the next connection check or recording, and offers
+Xbox connection help, a storage summary and a verified session-index rebuild
+(see `docs/local-settings-v1.md`); it also links to the experimental Setup
+experiments pages, which are outside the primary Time Trial navigation.
 
 The visual system is documented in `DESIGN.md`. Fonts are bundled for offline
 use: Atkinson Hyperlegible (Braille Institute) and Barlow Condensed (The Barlow
