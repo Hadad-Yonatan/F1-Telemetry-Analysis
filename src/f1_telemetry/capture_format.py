@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import os
 import socket
 import struct
 import time
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Iterator
 
@@ -260,3 +262,99 @@ def iter_capture_records(
             sender_port=sender_port,
             payload=payload,
         )
+
+
+_DIGEST_BUFFER_SIZE = 1024 * 1024
+
+
+@dataclass
+class CaptureDigest:
+    """SHA-256 and byte count of exactly the bytes one streaming pass read.
+
+    ``complete`` is set only after the pass reached end of file, so a partial
+    or abandoned pass can never be mistaken for a whole-file digest.
+    """
+
+    sha256: object = field(default_factory=hashlib.sha256)
+    size_bytes: int = 0
+    header: CaptureHeader | None = None
+    stat_before: tuple[int, ...] | None = None
+    stat_after: tuple[int, ...] | None = None
+    complete: bool = False
+
+    def hexdigest(self) -> str:
+        return self.sha256.hexdigest()
+
+    @property
+    def stable(self) -> bool:
+        """Whole file read once, with unchanged identity, size and times."""
+        return (
+            self.complete
+            and self.stat_before is not None
+            and self.stat_before == self.stat_after
+            and self.stat_before[2] == self.size_bytes
+        )
+
+
+def _stat_identity(result: os.stat_result) -> tuple[int, ...]:
+    return (
+        result.st_dev, result.st_ino, result.st_size, result.st_mtime_ns, result.st_ctime_ns,
+    )
+
+
+class _DigestingReader(io.RawIOBase):
+    """Raw reader that hashes every byte it hands to the buffering layer."""
+
+    def __init__(self, raw: BinaryIO, digest: CaptureDigest) -> None:
+        super().__init__()
+        self._raw = raw
+        self._digest = digest
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int | None:  # type: ignore[override]
+        count = self._raw.readinto(buffer)
+        if count:
+            self._digest.sha256.update(memoryview(buffer)[:count])
+            self._digest.size_bytes += count
+        return count
+
+    def tell(self) -> int:
+        return self._raw.tell()
+
+
+def iter_capture_digest(
+    path: str | Path,
+    digest: CaptureDigest,
+    *,
+    allow_truncated_tail: bool = False,
+) -> Iterator[CaptureRecord]:
+    """Yield the same records as iter_capture while hashing the whole file.
+
+    The hash, framing and CRC checks happen in one read of the file. Records,
+    errors and their byte offsets are identical to iter_capture.
+    """
+    with Path(path).open("rb", buffering=0) as raw:
+        digest.stat_before = _stat_identity(os.fstat(raw.fileno()))
+        file = io.BufferedReader(_DigestingReader(raw, digest), _DIGEST_BUFFER_SIZE)
+        digest.header = read_capture_header(file)
+        yield from iter_capture_records(file, allow_truncated_tail=allow_truncated_tail)
+        while file.read(_DIGEST_BUFFER_SIZE):
+            pass
+        digest.stat_after = _stat_identity(os.fstat(raw.fileno()))
+        digest.complete = True
+
+
+def digest_capture(path: str | Path) -> CaptureDigest:
+    """Hash a whole capture and validate its header, without decoding records."""
+    digest = CaptureDigest()
+    with Path(path).open("rb", buffering=0) as raw:
+        digest.stat_before = _stat_identity(os.fstat(raw.fileno()))
+        file = io.BufferedReader(_DigestingReader(raw, digest), _DIGEST_BUFFER_SIZE)
+        digest.header = read_capture_header(file)
+        while file.read(_DIGEST_BUFFER_SIZE):
+            pass
+        digest.stat_after = _stat_identity(os.fstat(raw.fileno()))
+        digest.complete = True
+    return digest
