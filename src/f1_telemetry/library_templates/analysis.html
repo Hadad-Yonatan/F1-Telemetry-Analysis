@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Analysis · F1 25 Telemetry{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Analysis</h1>
+  <p class="lede">Compare laps against a reference and see where time was gained or lost, from the original recorded packets.</p>
+</div>
+<section class="panel" aria-labelledby="later-heading">
+  <div class="panel__head">
+    <h2 id="later-heading">Analysing from the browser</h2>
+    <span class="tag tag--later">Later update</span>
+  </div>
+  <p>Starting an analysis, choosing the reference lap and the synchronized telemetry workspace are not available here yet. Nothing on this page runs an analysis.</p>
+  <p>What works today: sessions that are already analysed open from <a href="{{ url_for('sessions') }}">Sessions</a>, with their laps, comparisons, loss regions, corners and the full interactive report.</p>
+  <a class="btn btn--primary" href="{{ url_for('sessions') }}">Open Sessions</a>
+</section>
+<section class="panel" aria-labelledby="channels-heading">
+  <h2 id="channels-heading">Reading the evidence</h2>
+  <p>Every chart and map uses the same three channels.</p>
+  <ul class="channel-key">
+    <li class="channel channel--reference"><span class="swatch" aria-hidden="true"></span><span><strong>Reference lap</strong> The lap you compare against, usually your fastest.</span></li>
+    <li class="channel channel--comparison"><span class="swatch" aria-hidden="true"></span><span><strong>Comparison lap</strong> The lap being examined.</span></li>
+    <li class="channel channel--delta"><span class="swatch" aria-hidden="true"></span><span><strong>Delta</strong> Time gained or lost along the lap distance.</span></li>
+  </ul>
+  <p class="fine">Values are computed by the analysis engine and shown with units. Missing data is shown as unavailable, never estimated. Tracks without corner calibration are labelled by distance in metres.</p>
+</section>
+{% endblock %}

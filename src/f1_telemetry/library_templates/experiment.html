@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Setup experiment · Telemetry history{% endblock %}
+{% block title %}Setup experiment · F1 25 Telemetry{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('experiments') }}">Back to setup experiments</a></p>
+<p class="back-link"><a href="{{ url_for('experiments') }}">Back to setup experiments</a></p>
 <h1>{{ experiment.manifest.control.label }} vs {{ experiment.manifest.candidate.label }}</h1>
 <p>Track {{ experiment.track.track_id }} · {{ experiment.track.track_length_m }} m · Method {{ experiment.method_version }}</p>
 <p>Numeric associations only. These comparisons do not prescribe setup changes.</p>

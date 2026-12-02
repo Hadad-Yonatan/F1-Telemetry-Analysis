@@ -8,6 +8,7 @@ import secrets
 import signal
 import sqlite3
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Sequence
 
@@ -22,8 +23,32 @@ from f1_telemetry.library_web import create_app as create_library_app
 
 APP_CSP = (
     "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
-    "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    "font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
+
+
+STATE_LABELS = {
+    "waiting": "Waiting for telemetry", "connected": "Connection verified; preparing recording",
+    "recording": "Recording", "stopping": "Stopping safely", "saved": "Recording saved",
+    "completed": "Last connection check passed", "cancelled": "Cancelled",
+    "timed_out": "Connection timed out", "buffer_full": "Connection buffer full",
+    "error": "Operation failed", "interrupted": "Previous operation interrupted",
+}
+
+
+def format_duration(seconds) -> str:
+    """Elapsed seconds as m:ss or h:mm:ss, matching the browser formatter."""
+    total = max(0, int(seconds or 0))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def format_clock(unix_seconds) -> str:
+    """Local wall-clock time of an operation start, e.g. 19:42."""
+    if unix_seconds is None:
+        return ""
+    return datetime.fromtimestamp(float(unix_seconds)).strftime("%H:%M")
 
 
 def create_app(runtime: RecordingRuntime):
@@ -52,9 +77,29 @@ def create_app(runtime: RecordingRuntime):
 
     @app.after_request
     def recording_headers(result):
-        if request.path == "/" or request.path.startswith("/api/app/v1/"):
+        # Full-app pages run only same-origin scripts so recording status follows
+        # every screen. Views that set their own policy (verified artifacts) keep
+        # it; the report frame page additionally permits only same-origin frames.
+        if request.path.startswith("/api/v1/"):
+            return result
+        if "Content-Security-Policy" not in result.headers:
             result.headers["Content-Security-Policy"] = APP_CSP
+        elif request.path.startswith("/reports/"):
+            result.headers["Content-Security-Policy"] = APP_CSP + "; frame-src 'self'"
         return result
+
+    @app.context_processor
+    def shell_context():
+        # A server-rendered snapshot keeps first paint truthful; status.js then polls.
+        try:
+            job, available = runtime.status(), True
+        except (AppError, sqlite3.Error, OSError):
+            job, available = None, False
+        return {"app_shell": True, "app_status": job, "app_status_available": available,
+                "udp_port": runtime.udp_port, "state_labels": STATE_LABELS}
+
+    app.jinja_env.filters["duration"] = format_duration
+    app.jinja_env.filters["clock"] = format_clock
 
     @app.errorhandler(HTTPException)
     def http_error(error):
@@ -93,6 +138,17 @@ def create_app(runtime: RecordingRuntime):
     @app.get("/")
     def recording_page():
         return render_template("record.html", csrf_token=token, udp_port=runtime.udp_port)
+
+    @app.get("/analysis")
+    def analysis_page():
+        return render_template("analysis.html")
+
+    @app.get("/settings")
+    def settings_page():
+        return render_template(
+            "settings.html", captures_path=str(runtime.captures),
+            library_path=str(runtime.library_database),
+        )
 
     @app.get("/api/app/v1/status")
     def status():

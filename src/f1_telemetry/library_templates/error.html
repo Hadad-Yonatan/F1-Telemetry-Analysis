@@ -1,2 +1,12 @@
 {% extends "base.html" %}
-{% block content %}<h1>Error {{ error.code }}</h1><p>{{ error.description }}</p>{% endblock %}
+{% block title %}Error {{ error.code }} · F1 25 Telemetry{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Error {{ error.code }}</h1>
+  <p class="lede">{{ error.description }}</p>
+</div>
+<p class="actions">
+  {%- if app_shell %}<a class="btn btn--secondary" href="{{ url_for('recording_page') }}">Go to Record</a>{% endif -%}
+  <a class="btn btn--secondary" href="{{ url_for('sessions') }}">Go to Sessions</a>
+</p>
+{% endblock %}

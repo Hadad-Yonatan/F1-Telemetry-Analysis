@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Lap comparison · Telemetry history{% endblock %}
+{% block title %}Lap comparison · F1 25 Telemetry{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('session_page', bundle_id=session.bundle_id) }}">Back to session</a></p>
+<p class="back-link"><a href="{{ url_for('session_page', bundle_id=session.bundle_id) }}">Back to session</a></p>
 <h1>Lap {{ comparison.comparison_lap }} vs {{ comparison.reference_lap }}</h1>
 <p>Official delta: {{ '%+.3f'|format(comparison.official_delta_s) }} s.</p>
 <h2>Loss regions</h2>

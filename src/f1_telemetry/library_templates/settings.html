@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Settings · F1 25 Telemetry{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Settings</h1>
+  <p class="lede">Current values for this running app. Changing them from the browser arrives in a later update.</p>
+</div>
+<section class="panel" aria-labelledby="telemetry-heading">
+  <div class="panel__head">
+    <h2 id="telemetry-heading">Telemetry input</h2>
+    <span class="tag tag--later">Read-only for now</span>
+  </div>
+  <dl class="settings-list">
+    <div><dt>UDP port</dt><dd><span class="mono">{{ udp_port }}</span><span class="fine">Must match UDP Port in the game’s telemetry settings.</span></dd></div>
+    <div><dt>Listening address</dt><dd>All network interfaces on this Mac, only while checking or recording<span class="fine">Showing this Mac’s network address here arrives in a later update.</span></dd></div>
+  </dl>
+</section>
+<section class="panel" aria-labelledby="storage-heading">
+  <h2 id="storage-heading">Storage on this Mac</h2>
+  <dl class="settings-list">
+    <div><dt>Recordings folder</dt><dd><code class="path">{{ captures_path }}</code></dd></div>
+    <div><dt>Session library index</dt><dd><code class="path">{{ library_path }}</code></dd></div>
+  </dl>
+  <p class="fine">Nothing is uploaded. Recordings and analysis stay in these folders.</p>
+</section>
+<section class="panel panel--quiet" aria-labelledby="experimental-heading">
+  <div class="panel__head">
+    <h2 id="experimental-heading">Experimental</h2>
+    <span class="tag">Outside Time Trial focus</span>
+  </div>
+  <p><a href="{{ url_for('experiments') }}">Setup experiments</a> compares indexed sessions recorded with different car setups. Numeric associations only; it does not recommend setup changes.</p>
+</section>
+{% endblock %}

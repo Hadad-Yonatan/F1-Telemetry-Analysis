@@ -22,6 +22,29 @@ execute shell commands. HTTP host choices are loopback only. The optional extra
 remains separate from the core offline analyzer. The double-click launcher and
 full session-management interface are later tasks.
 
+## Navigation and status
+
+The app has four primary sections: Record (`/`), Sessions (`/sessions`),
+Analysis (`/analysis`) and Settings (`/settings`). Every full-app page except
+Record shows a status board under the navigation. It renders a server-side
+snapshot of the current or last operation, then polls the read-only status
+endpoint once per second. Moving between pages never starts, stops or changes an
+operation; only the Record page offers Start, Check connection and Stop. If the
+status endpoint cannot be reached, the board says so instead of claiming that a
+recording stopped.
+
+Analysis and Settings are deliberately read-only in this version. Analysis
+explains which features arrive later and links to already analysed sessions.
+Settings shows the UDP port and storage folders the app was started with, and
+links to the experimental Setup experiments pages, which are outside the
+primary Time Trial navigation. Browser analysis, session organisation and
+editable settings are later tasks.
+
+The visual system is documented in `DESIGN.md`. Fonts are bundled for offline
+use: Atkinson Hyperlegible (Braille Institute) and Barlow Condensed (The Barlow
+Project Authors, https://github.com/jpt/barlow), both under the SIL Open Font
+License 1.1; licence texts ship in `library_assets/fonts/`.
+
 ## Ownership and storage
 
 One runtime owns `data/app/server.lock` for its lifetime. Every probe or recording
@@ -54,9 +77,11 @@ opaque-origin report sandbox remain unchanged.
 
 The app binds only to loopback, rejects untrusted Host values, and requires the
 exact same Origin plus a per-instance token on every `/api/app/v1` mutation.
-There is no wildcard CORS. The recording document permits only local scripts
-and local status polling; report artifacts retain their stricter CSP and cannot
-read the parent document. Refresh the page after restarting the server so its
+There is no wildcard CORS. Full-app pages permit only same-origin scripts, fonts
+and status requests, with no inline script; the report page additionally permits
+only a same-origin frame. Report artifacts retain their stricter sandbox CSP and
+cannot read the parent document or its token. The standalone library server
+keeps its script-free page policy and expanded session filters. Refresh the page after restarting the server so its
 token belongs to the current instance. No accounts, cloud services, external
 requests, public hosting or game control are added.
 

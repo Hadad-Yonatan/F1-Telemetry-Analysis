@@ -1,0 +1,29 @@
+{%- set job = app_status %}
+{%- set terminal = ('saved', 'completed', 'cancelled', 'timed_out', 'buffer_full', 'error', 'interrupted') %}
+{%- set active = job is not none and job.state not in terminal %}
+{%- set stale = active and job.state == 'recording' and job.receiving_stale %}
+<aside class="board-strip" id="status-board" aria-label="Recording status"
+       data-state="{{ 'unreachable' if not app_status_available else job.state if active else 'idle' }}" data-kind="{{ job.kind if active else '' }}" data-udp-port="{{ udp_port }}"{% if stale %} data-stale{% endif %}>
+  <div class="shell board-strip__row">
+    <span class="plate" id="board-plate">{% if not app_status_available %}Unknown{% elif not active %}Ready{% elif job.kind == 'probe' %}Check{% else %}<span class="rec-dot" aria-hidden="true"></span>Rec{% endif %}</span>
+    <span class="board-strip__label" id="board-label">
+      {%- if not app_status_available %}Recording status unavailable{% elif active %}{{ state_labels.get(job.state, job.state) }}{% else %}No recording in progress{% endif -%}
+    </span>
+    <span class="board-strip__figure" id="board-elapsed"{% if not active %} hidden{% endif %}>{{ job.elapsed_seconds|duration if active else '' }}</span>
+    <span class="board-strip__meta" id="board-meta">
+      {%- if not app_status_available -%}
+        A recording may still be running. Open Record to check.
+      {%- elif active and job.kind == 'record' -%}
+        {{ '{:,}'.format(job.packets_received) }} packets · {{ 'No recent telemetry — still recording' if stale else 'Receiving' if job.state == 'recording' else 'Waiting for telemetry' }}
+      {%- elif active -%}
+        Listening on UDP {{ job.udp_port }}
+      {%- elif job is not none -%}
+        Last: {{ state_labels.get(job.state, job.state) }} · started {{ job.created|clock }}
+      {%- else -%}
+        Listening only while checking or recording · UDP {{ udp_port }}
+      {%- endif -%}
+    </span>
+    <a class="board-strip__link" href="{{ url_for('recording_page') }}" id="board-link">{{ 'Open recording' if active else 'Go to Record' }}</a>
+    <span class="visually-hidden" id="board-live" role="status"></span>
+  </div>
+</aside>

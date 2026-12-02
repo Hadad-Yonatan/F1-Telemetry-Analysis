@@ -1,29 +1,51 @@
 {% extends "base.html" %}
-{% block title %}Record · F1 telemetry{% endblock %}
+{% block title %}Record · F1 25 Telemetry{% endblock %}
 {% block content %}
 <meta name="csrf-token" content="{{ csrf_token }}">
-<h1>Record Time Trial telemetry</h1>
-<p>Turn on UDP Telemetry in F1 25, set the UDP IP Address to this Mac, and use port {{ udp_port }}. Drive onto the track before checking.</p>
-<p><a href="{{ url_for('sessions') }}">Browse analysed sessions</a></p>
-<div class="actions">
-  <button id="probe" type="button" disabled>Check connection</button>
-  <button id="record" type="button" disabled>Start recording</button>
-  <button id="stop" type="button" disabled>Stop</button>
+<div class="page-head">
+  <h1>Record a Time Trial</h1>
+  <p class="lede">Check the connection, start recording, drive, then stop. Recording keeps running while you browse other pages or close this tab.</p>
 </div>
-<section aria-labelledby="operation-heading">
-  <h2 id="operation-heading">Recording status</h2>
-  <p id="state" role="status" aria-live="polite">Loading status…</p>
-  <p id="message">Recording continues if you refresh or close this page. Use Stop to finish safely.</p>
-  <p id="traffic"></p>
-  <dl class="facts" id="counts" hidden>
-    <div><dt>Elapsed</dt><dd id="elapsed"></dd></div>
-    <div><dt>Received packets</dt><dd id="packets"></dd></div>
-    <div><dt>Recorded packets</dt><dd id="records"></dd></div>
-    <div><dt>Payload bytes</dt><dd id="bytes"></dd></div>
-    <div><dt>Saved file</dt><dd id="filename"></dd></div>
-  </dl>
-</section>
-<p id="request-error" role="alert"></p>
-<noscript>Enable JavaScript to control recording. Saved reports can still be browsed.</noscript>
-<script src="{{ url_for('static', filename='record.js') }}" defer></script>
+<div class="record-layout">
+  {%- set job = app_status %}
+  {%- set active = job is not none and job.state not in ('saved', 'completed', 'cancelled', 'timed_out', 'buffer_full', 'error', 'interrupted') %}
+  <section class="board" id="record-board" data-state="{{ 'unreachable' if not app_status_available else job.state if job else 'idle' }}"{% if job %} data-kind="{{ job.kind }}"{% endif %} aria-labelledby="operation-heading">
+    <h2 class="visually-hidden" id="operation-heading">Recording status</h2>
+    <div class="board__head">
+      <span class="plate" id="record-plate">
+        {%- if not app_status_available %}Unknown{% elif not job %}Ready{% elif active and job.kind == 'record' %}<span class="rec-dot" aria-hidden="true"></span>Rec{% elif active %}Check{% elif job.state == 'saved' %}Saved{% elif job.state == 'completed' %}Passed{% else %}{{ {'timed_out': 'Timed out', 'cancelled': 'Cancelled', 'interrupted': 'Interrupted'}.get(job.state, 'Failed') }}{% endif -%}
+      </span>
+      <p class="board__state" id="state" role="status" aria-live="polite">
+        {%- if not app_status_available %}Recording status unavailable{% elif job %}{{ state_labels.get(job.state, job.state) }}{% else %}Ready to check connection or record{% endif -%}
+      </p>
+    </div>
+    <p class="board__traffic" id="traffic"></p>
+    <dl class="board__figures" id="counts" hidden>
+      <div class="figure figure--hero"><dt>Elapsed</dt><dd id="elapsed"></dd></div>
+      <div class="figure"><dt>Received packets</dt><dd id="packets"></dd></div>
+      <div class="figure"><dt>Recorded packets</dt><dd id="records"></dd></div>
+      <div class="figure"><dt>Payload</dt><dd id="bytes"></dd></div>
+      <div class="figure figure--wide"><dt>Saved file</dt><dd id="filename"></dd></div>
+    </dl>
+    <p class="board__message" id="message">Recording continues if you refresh or close this page. Use Stop to finish safely.</p>
+    <div class="board__actions">
+      <button class="btn btn--primary" id="record" type="button" disabled>Start recording</button>
+      <button class="btn btn--secondary" id="probe" type="button" disabled>Check connection</button>
+      <button class="btn btn--stop" id="stop" type="button" disabled>Stop</button>
+    </div>
+    <p class="board__error" id="request-error" role="alert"></p>
+  </section>
+  <aside class="checklist" aria-labelledby="checklist-heading">
+    <h2 id="checklist-heading">Before you drive</h2>
+    <ol>
+      <li><strong>UDP Telemetry</strong> is On in F1 25 telemetry settings.</li>
+      <li><strong>UDP IP Address</strong> is this Mac’s address on your home network.</li>
+      <li><strong>UDP Port</strong> is <span class="mono">{{ udp_port }}</span>.</li>
+      <li>Drive onto the track, then <strong>Check connection</strong>. It listens for up to 15 seconds and saves nothing.</li>
+    </ol>
+    <p class="checklist__note">Analysed sessions live in <a href="{{ url_for('sessions') }}">Sessions</a>.</p>
+  </aside>
+</div>
+<noscript><p class="notice">Enable JavaScript to control recording. Saved reports can still be browsed.</p></noscript>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='record.js') }}" defer></script>{% endblock %}
