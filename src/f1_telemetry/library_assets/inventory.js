@@ -24,6 +24,8 @@
     verify: {plate: "Verify", verb: "Verifying", cancel: "Cancel verification"},
     analyze: {plate: "Analyse", verb: "Analysing", cancel: "Cancel analysis"},
     rebuild_index: {plate: "Index", verb: "Rebuilding", subject: "the session index", cancel: "Cancel rebuild"},
+    demo: {plate: "Demo", verb: "Building", subject: "the synthetic demo", cancel: "Cancel demo"},
+    "demo-reset": {plate: "Demo", verb: "Removing", subject: "the synthetic demo data", cancel: null},
     other: {plate: "Busy", verb: "Running", subject: "another operation", cancel: null},
   };
   let items = [], job = null, pollTimer = null, editing = null, loaded = false, recovering = false, recoveryTimer = null;
@@ -270,6 +272,8 @@
       refreshAnalysed();
     } else if (done.kind === "rebuild_index") {
       refreshAnalysed();
+    } else if (done.kind === "demo" && done.state === "completed") {
+      message.append(" ", el("a", {href: "/demo/workspace", text: "Open demo workspace"}));
     }
   }
 

@@ -7,6 +7,9 @@
     <h1>Sessions</h1>
     <p class="lede" id="analysed-count">{{ '{:,}'.format(result.total) }} analysed {{ 'session' if result.total == 1 else 'sessions' }} in the library{% if active_filters %} {{ 'matches' if result.total == 1 else 'match' }} these filters{% endif %}.</p>
   </div>
+  {%- if app_shell %}
+  <div class="page-head__actions"><a class="btn btn--secondary" id="open-demo" href="{{ url_for('demo_page') }}">Open demo</a></div>
+  {%- endif %}
 </div>
 {%- if app_shell %}
 {% include "inventory.html" %}
@@ -58,7 +61,7 @@
 {% elif active_filters %}
 <div class="empty"><p>No sessions match these filters.</p><a class="btn btn--secondary" href="{{ url_for('sessions') }}">Clear filters</a></div>
 {% else %}
-<div class="empty"><p>No analysed sessions yet.</p><p class="empty__hint">Recordings appear here once they have been analysed. Verify a Time Trial recording above, then choose Analyse.</p></div>
+<div class="empty"><p>No analysed sessions yet.</p><p class="empty__hint">Recordings appear here once they have been analysed. Verify a Time Trial recording above, then choose Analyse.{% if app_shell %} No Xbox yet? <a href="{{ url_for('demo_page') }}">Open the synthetic demo</a>.{% endif %}</p></div>
 {% endif %}
 {% if previous or following %}
 <nav class="pager" aria-label="Pagination">

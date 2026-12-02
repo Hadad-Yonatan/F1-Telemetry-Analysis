@@ -197,10 +197,12 @@
     }
     const mine = ours();
     const verb = job.state === "stopping" ? "Cancelling" : job.state === "finishing" ? "Finishing" : job.kind === "verify" ? "Verifying" : "Analysing";
-    get("lap-job-plate").textContent = job.kind === "verify" ? "Verify" : "Analyse";
+    get("lap-job-plate").textContent = job.kind === "verify" ? "Verify" : job.kind.startsWith("demo") ? "Demo" : "Analyse";
     get("lap-job-title").textContent = mine && job.reference_lap
       ? `${verb}: ${describe(job.reference_lap, job.comparison_laps)}`
-      : mine ? `${verb} this recording` : `${verb} another recording. Choosing laps waits until it finishes.`;
+      : mine ? `${verb} this recording`
+      : job.kind === "demo" || job.kind === "demo-reset" ? `${job.kind === "demo" ? "Building" : "Removing"} the synthetic demo. Choosing laps waits until it finishes.`
+      : `${verb} another recording. Choosing laps waits until it finishes.`;
     // Truthful stage and elapsed time only: the engine reports no percentage.
     get("lap-job-meta").textContent = [job.stage || "Working", duration(job.elapsed_seconds)].filter(Boolean).join(" · ");
     cancel.hidden = !mine;
