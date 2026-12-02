@@ -1,28 +1,103 @@
 {% extends "base.html" %}
 {% block title %}Settings · F1 25 Telemetry{% endblock %}
 {% block content %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">
 <div class="page-head">
   <h1>Settings</h1>
-  <p class="lede">Current values for this running app. Changing them from the browser arrives in a later update.</p>
+  <p class="lede">Telemetry port, Xbox connection help, storage on this Mac and index maintenance.</p>
 </div>
-<section class="panel" aria-labelledby="telemetry-heading">
-  <div class="panel__head">
-    <h2 id="telemetry-heading">Telemetry input</h2>
-    <span class="tag tag--later">Read-only for now</span>
-  </div>
-  <dl class="settings-list">
-    <div><dt>UDP port</dt><dd><span class="mono">{{ udp_port }}</span><span class="fine">Must match UDP Port in the game’s telemetry settings.</span></dd></div>
-    <div><dt>Listening address</dt><dd>All network interfaces on this Mac, only while checking or recording<span class="fine">Showing this Mac’s network address here arrives in a later update.</span></dd></div>
-  </dl>
+{%- if settings is none %}
+<p class="notice" role="alert">Settings could not be read from local storage. Check permissions and restart the app.</p>
+{%- else %}
+{%- set port = settings.udp_port %}
+<section class="panel" aria-labelledby="telemetry-heading" id="settings-port" data-default="{{ settings.default_udp_port }}">
+  <h2 id="telemetry-heading">Telemetry input</h2>
+  <form class="port-form" id="port-form" novalidate>
+    <label for="udp-port">UDP port</label>
+    <div class="port-form__row">
+      <input id="udp-port" name="udp_port" inputmode="numeric" autocomplete="off" spellcheck="false" value="{{ port }}" aria-describedby="port-help port-message">
+      <button class="btn btn--primary" type="submit" id="port-save">Save port</button>
+      <button class="btn btn--quiet" type="button" id="port-default"{% if port == settings.default_udp_port %} hidden{% endif %}>Use default {{ settings.default_udp_port }}</button>
+    </div>
+    <p class="fine" id="port-help">A whole number from 1 to 65535; the game’s default is {{ settings.default_udp_port }}. A new port applies to the next connection check or recording. A recording already running keeps its port.</p>
+    <p class="form-message" id="port-message" role="status" aria-live="polite">
+      {%- if settings.settings_warning %}{{ settings.settings_warning }}{% endif -%}
+    </p>
+    {%- if settings.udp_port_override %}
+    <p class="fine" id="port-override">This app was started with a port option. Saving here changes this run and later starts without that option.</p>
+    {%- endif %}
+  </form>
 </section>
+
+<section class="panel" aria-labelledby="xbox-heading">
+  <h2 id="xbox-heading">Connect your Xbox</h2>
+  <p>In F1 25 open <strong>Settings → Telemetry Settings</strong> and set:</p>
+  <ol class="xbox-steps" id="xbox-checklist">
+    <li><span class="xbox-steps__key">UDP Telemetry</span><span class="xbox-steps__value">On</span></li>
+    <li><span class="xbox-steps__key">UDP Broadcast Mode</span><span class="xbox-steps__value">Off</span></li>
+    <li><span class="xbox-steps__key">UDP IP Address</span>
+      {%- if settings.lan_address %}
+      <span class="xbox-steps__value mono" id="lan-address">{{ settings.lan_address }}</span>
+      <span class="fine">This Mac’s address on its main network, found without contacting the internet. It can change after a restart or on another network.</span>
+      {%- else %}
+      <span class="xbox-steps__value" id="lan-address">Unknown</span>
+      <span class="fine">This Mac’s network address could not be found locally. Open System Settings → Wi-Fi (or Network), choose Details next to the connected network, and use the IP address shown there.</span>
+      {%- endif %}
+    </li>
+    <li><span class="xbox-steps__key">UDP Port</span><span class="xbox-steps__value mono" id="port-echo">{{ port }}</span></li>
+    <li><span class="xbox-steps__key">UDP Format</span><span class="xbox-steps__value">2025</span></li>
+    <li><span class="xbox-steps__key">UDP Send Rate</span><span class="xbox-steps__value">Any rate</span>
+      <span class="fine">The app records whatever rate the game sends; 60 Hz gives the most detailed traces.</span></li>
+  </ol>
+  <p class="fine">Keep the Xbox and this Mac on the same non-guest network, allow the traffic through the macOS firewall or VPN software, and close other telemetry apps using this port. Then use <a href="{{ url_for('recording_page') }}">Check connection</a> with the car on track.</p>
+</section>
+
 <section class="panel" aria-labelledby="storage-heading">
   <h2 id="storage-heading">Storage on this Mac</h2>
-  <dl class="settings-list">
-    <div><dt>Recordings folder</dt><dd><code class="path">{{ captures_path }}</code></dd></div>
-    <div><dt>Session library index</dt><dd><code class="path">{{ library_path }}</code></dd></div>
-  </dl>
-  <p class="fine">Nothing is uploaded. Recordings and analysis stay in these folders.</p>
+  <p class="fine">Data folder <code class="path">{{ data_root }}</code>. Nothing is uploaded. The app manages these folders; they can’t be changed here.</p>
+  <div class="scroll table-wrap">
+    <table class="data-table storage-table" id="storage-table">
+      <thead><tr><th scope="col">Folder</th><th scope="col">Contents</th><th scope="col">Size</th></tr></thead>
+      <tbody>
+      {%- for item in settings.storage %}
+        <tr data-key="{{ item.key }}" data-state="{{ item.state }}">
+          <th scope="row">{{ item.label }}<span class="fine mono">{{ item.folder }}/</span></th>
+          {%- if item.state == "unreadable" %}
+          <td colspan="2"><span class="storage-warning">Can’t be read. Check this folder’s permissions.</span></td>
+          {%- else %}
+          {%- set count = item["items"] %}
+          <td>{% if not item.files %}Empty{% else %}{{ "{:,}".format(count) }} {{ item.item_label if count != 1 else item.item_label[:-1] }}{% endif %}
+            {%- if item.state == "incomplete" %}<span class="storage-warning">Some items can’t be read; totals are partial.</span>{% endif %}</td>
+          <td class="mono">{{ item.size_bytes|filesize }}</td>
+          {%- endif %}
+        </tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
+
+{%- set job = settings.rebuild %}
+<section class="panel" aria-labelledby="index-heading" id="rebuild-panel"
+  {%- if job %} data-job-id="{{ job.id }}" data-job-state="{{ job.state }}"{% endif %}>
+  <h2 id="index-heading">Session index</h2>
+  <p>The session index lists your analysed sessions. Rebuilding checks every saved analysis result and builds a fresh index from the results that pass. The current index is replaced only when the new one is complete and verified; if anything fails or you cancel, it stays as it is.</p>
+  <div class="rebuild-row">
+    <button class="btn" type="button" id="rebuild-start">Rebuild index</button>
+    <button class="btn btn--quiet" type="button" id="rebuild-cancel" hidden>Cancel rebuild</button>
+  </div>
+  <div class="rebuild-status" id="rebuild-status" role="status" aria-live="polite">
+    {%- if job and job.state not in terminal_states %}
+    <p class="rebuild-status__stage">{{ job.stage or "Working" }} · {{ job.elapsed_seconds|duration }}</p>
+    {%- elif job %}
+    <p class="rebuild-status__result" data-state="{{ job.state }}">Last rebuild: {{ job.message }}</p>
+    {%- endif %}
+  </div>
+  <p class="form-message" id="rebuild-error" role="alert"></p>
+</section>
+{%- endif %}
+
 <section class="panel panel--quiet" aria-labelledby="experimental-heading">
   <div class="panel__head">
     <h2 id="experimental-heading">Experimental</h2>
@@ -30,4 +105,6 @@
   </div>
   <p><a href="{{ url_for('experiments') }}">Setup experiments</a> compares indexed sessions recorded with different car setups. Numeric associations only; it does not recommend setup changes.</p>
 </section>
+<noscript><p class="notice">Enable JavaScript to change the port or rebuild the index.</p></noscript>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='settings.js') }}" defer></script>{% endblock %}

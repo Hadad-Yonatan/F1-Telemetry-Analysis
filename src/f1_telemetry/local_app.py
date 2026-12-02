@@ -19,6 +19,7 @@ from werkzeug.serving import make_server
 from f1_telemetry.app_analysis import CaptureAnalysis
 from f1_telemetry.app_inventory import CaptureInventory
 from f1_telemetry.app_runtime import AppError, RecordingRuntime, TERMINAL, safe_path
+from f1_telemetry.app_settings import register_settings
 from f1_telemetry.library import init_library
 from f1_telemetry.library_web import create_app as create_library_app
 
@@ -160,13 +161,6 @@ def create_app(runtime: RecordingRuntime):
     def analysis_page():
         return render_template("analysis.html")
 
-    @app.get("/settings")
-    def settings_page():
-        return render_template(
-            "settings.html", captures_path=str(runtime.captures),
-            library_path=str(runtime.library_database),
-        )
-
     @app.get("/api/app/v1/status")
     def status():
         return run(lambda: response({"job": runtime.status()}))
@@ -222,6 +216,7 @@ def create_app(runtime: RecordingRuntime):
             return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
         return run(cancel)
 
+    register_settings(app, runtime, token=token, run=run, body=body, response=response)
     return app
 
 
@@ -230,7 +225,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--host", choices=("127.0.0.1", "localhost", "::1"), default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--udp-port", type=int, default=20777)
+    # Without --udp-port the port saved in Settings is used (default 20777).
+    parser.add_argument("--udp-port", type=int, default=None)
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("HTTP port must be between 1 and 65535")

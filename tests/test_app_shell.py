@@ -65,10 +65,11 @@ class AppShellTests(unittest.TestCase):
         self.assertIn("script-src 'self'", page.headers["Content-Security-Policy"])
 
     def test_token_exists_only_on_pages_that_host_mutations(self):
-        # Record hosts recording controls; Sessions hosts inventory rename/archive/verify.
+        # Record hosts recording controls; Sessions hosts inventory rename/archive/verify;
+        # Settings hosts the UDP port and index rebuild.
         for path in APP_PAGES:
             html = self.client.get(path).text
-            self.assertEqual(self.token in html, path in ("/", "/sessions"), path)
+            self.assertEqual(self.token in html, path in ("/", "/sessions", "/settings"), path)
             self.assertEqual('id="stop"' in html, path == "/", path)
             self.assertEqual('id="status-board"' in html, path != "/", path)
             self.assertIn("status.js", html)
@@ -99,13 +100,12 @@ class AppShellTests(unittest.TestCase):
         analysis = self.client.get("/analysis").text
         self.assertIn("not available here yet", analysis)
         self.assertIn("Nothing on this page runs an analysis.", analysis)
+        # Settings hosts real controls since Task 9 (tests/test_app_settings.py).
         settings = self.client.get("/settings").text
-        self.assertIn("Read-only for now", settings)
         self.assertIn(f">{self.runtime.udp_port}<", settings)
-        self.assertIn(str(self.runtime.captures), settings)
-        self.assertIn(str(self.runtime.library_database), settings)
+        self.assertIn(str(self.runtime.root), settings)
         self.assertIn('href="/experiments"', settings)
-        for html in (analysis, settings):
+        for html in (analysis,):
             main = html.split('<main', 1)[1]
             for control in ("<form", "<input", "<select", "<button", "<textarea"):
                 self.assertNotIn(control, main)
