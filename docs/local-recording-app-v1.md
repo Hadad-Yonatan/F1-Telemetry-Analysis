@@ -21,8 +21,15 @@ overrides the saved UDP port for that run only. The only receiver setting a
 browser request can change is the UDP port for the next connection check or
 recording, from Settings (see `docs/local-settings-v1.md`). Browser requests
 cannot choose filesystem paths, upload files or execute shell commands. HTTP host choices are loopback only. The optional extra
-remains separate from the core offline analyzer. The double-click launcher and
-full session-management interface are later tasks.
+remains separate from the core offline analyzer.
+
+On a Mac, the double-click launcher in the repository root
+(**Start F1 Telemetry.command** / **Stop F1 Telemetry.command**) starts, reuses
+or quits the app for a set-up checkout; see `docs/launcher-v1.md`. The app
+answers `GET /api/app/v1/instance` with its name and a per-run identifier, and
+`POST /api/app/v1/shutdown` (same Origin and CSRF checks as other mutations)
+quits it unless an operation is running. While running it keeps an owner-only
+`data/app/server.json` describing the run for the launcher.
 
 ## Navigation and status
 
@@ -114,6 +121,11 @@ Responses are schema 1 envelopes with `data` or `error`.
   its official time, eligibility and the engine's exclusion reason in plain
   words, the default selection, this recording's existing results and the
   running operation, if any; 409 before the first analysis.
+- `GET /api/app/v1/instance`: `{"app": "f1-telemetry-app", "instance": id}`,
+  for the launcher's identity check.
+- `POST /api/app/v1/shutdown`: empty JSON object and the same authority; 202
+  when the app will stop, 409 while an operation runs or when the app was not
+  started with its server loop (see `docs/launcher-v1.md`).
 
 No percentage is invented; stages, packet/byte counts and elapsed time are
 reported. Success of the underlying recording service is not exposed as Saved
@@ -143,6 +155,16 @@ evidence and truncated/CRC-failing files are shown as Invalid with the reason.
 Analysis results are linked when a library bundle's capture SHA-256 equals the
 verified file digest. Verification jobs are not shown on the recording status
 board, which remains about recording and connection checks.
+
+While any background operation runs, Sessions shows one operation panel with
+words for that operation: Verify (stage, elapsed, records and bytes read),
+Analyse (stage and elapsed), and Index for a session-index rebuild started in
+Settings ("Rebuilding the session index", stage, elapsed and results checked,
+with Cancel rebuild). An operation it does not know is shown as Busy, without a
+Cancel button. When an analysis becomes ready or an index rebuild finishes, the
+server-rendered Analysed sessions list and its count refresh in place from the
+same page and filters; if that refresh fails the list says it may be out of
+date and offers a reload link.
 
 ## Browser analysis
 

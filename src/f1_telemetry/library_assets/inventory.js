@@ -19,6 +19,13 @@
     analysing: "Analysing", no_laps: "No comparable laps", interrupted: "Analysis interrupted",
     unsupported: "Not analysable"};
   const analysisNotes = {no_laps: "Needs two valid laps", interrupted: "The app stopped during analysis"};
+  // Every operation that can be running while Sessions is open, in plain words.
+  const jobCopy = {
+    verify: {plate: "Verify", verb: "Verifying", cancel: "Cancel verification"},
+    analyze: {plate: "Analyse", verb: "Analysing", cancel: "Cancel analysis"},
+    rebuild_index: {plate: "Index", verb: "Rebuilding", subject: "the session index", cancel: "Cancel rebuild"},
+    other: {plate: "Busy", verb: "Running", subject: "another operation", cancel: null},
+  };
   let items = [], job = null, pollTimer = null, editing = null, loaded = false, recovering = false, recoveryTimer = null;
 
   const el = (tag, attrs = {}, ...children) => {
@@ -183,7 +190,8 @@
     const view = items.map((item) => {
       if (!job || job.capture_id !== item.id) return item;
       if (job.kind === "analyze") return {...item, analysis: "analysing", analysis_note: null, can_analyse: false, can_verify: false};
-      return item.integrity === "verifying" ? item : {...item, integrity: "verifying", can_verify: false, can_analyse: false};
+      if (job.kind !== "verify" || item.integrity === "verifying") return item;
+      return {...item, integrity: "verifying", can_verify: false, can_analyse: false};
     });
     const visible = view.filter(matches);
     const archivedCount = items.filter((item) => item.archived).length;
@@ -205,8 +213,8 @@
         el("button", {className: "btn btn--secondary", type: "button", text: "Clear filters", onclick: clearFilters})));
       return;
     }
-    const head = el("thead", {}, el("tr", {}, ...["Recording", "Recorded", "Duration", "Track", "Session", "State", "Analysis", "Actions"]
-      .map((label) => el("th", {scope: "col", text: label}))));
+    const labels = ["Recording", "Recorded", "Duration", "Track", "Session", "State", "Analysis", "Actions"];
+    const head = el("thead", {}, el("tr", {}, ...labels.map((label) => el("th", {scope: "col", text: label}))));
     const body = el("tbody");
     for (const item of visible) {
       const unknown = (value) => value ? document.createTextNode(value) : el("span", {className: "unknown", text: "Unknown"});
@@ -218,7 +226,9 @@
         el("td", {}, unknown(item.session)),
         stateCell(item), analysisCell(item), actionsCell(item)));
     }
-    list.append(el("div", {className: "scroll table-wrap"}, el("table", {className: "data-table inventory-table"}, head, body)));
+    // Narrow screens stack each row; every value keeps its column name.
+    for (const row of body.rows) Array.from(row.cells).forEach((cell, index) => { if (index) cell.dataset.label = labels[index]; });
+    list.append(el("div", {className: "scroll table-wrap"}, el("table", {className: "data-table inventory-table stack-table"}, head, body)));
   }
 
   function renderJob() {
@@ -234,20 +244,22 @@
       return;
     }
     const item = items.find((entry) => entry.id === job.capture_id);
-    const analysing = job.kind === "analyze";
-    const verb = job.state === "stopping" ? "Cancelling" : job.state === "finishing" ? "Finishing"
-      : analysing ? "Analysing" : "Verifying";
-    get("inventory-job-plate").textContent = analysing ? "Analyse" : "Verify";
-    get("inventory-job-title").textContent = `${verb} ${item ? title(item) : job.basename}`;
+    const copy = jobCopy[job.kind] || jobCopy.other;
+    const verb = job.state === "stopping" ? "Cancelling" : job.state === "finishing" ? "Finishing" : copy.verb;
+    get("inventory-job-plate").textContent = copy.plate;
+    get("inventory-job-title").textContent = copy.subject
+      ? `${verb} ${copy.subject}` : `${verb} ${item ? title(item) : job.basename || "a recording"}`;
     // Truthful stage and elapsed time only: the engine reports no percentage.
     const parts = [job.stage || "Working", status ? status.format.duration(job.elapsed_seconds) : ""];
-    if (!analysing) {
+    if (job.kind === "verify") {
       parts.push(`${grouped.format(job.records_read || 0)} records`);
       if (typeof job.source_size_bytes === "number") parts.push(`${bytes(job.bytes_read || 0)} of ${bytes(job.source_size_bytes)} read`);
+    } else if (job.kind === "rebuild_index" && typeof job.results_total === "number") {
+      parts.push(`${grouped.format(job.results_checked || 0)} of ${grouped.format(job.results_total)} results checked`);
     }
     get("inventory-job-meta").textContent = parts.filter(Boolean).join(" · ");
-    cancel.hidden = false;
-    cancel.textContent = job.state === "finishing" ? "Finishing…" : analysing ? "Cancel analysis" : "Cancel verification";
+    cancel.hidden = !copy.cancel;
+    cancel.textContent = job.state === "finishing" ? "Finishing…" : job.state === "stopping" ? "Cancelling…" : copy.cancel || "";
     cancel.disabled = job.state === "stopping" || job.state === "finishing";
   }
 
@@ -255,12 +267,37 @@
     message.replaceChildren(done.message || "");
     if (done.kind === "analyze" && done.state === "ready" && done.bundle_id) {
       message.append(" ", el("a", {href: `/workspace/${encodeURIComponent(done.bundle_id)}`, text: "Open analysis"}));
-      // The analysed-sessions list below is a page-load snapshot: say so rather than show a stale count.
-      const heading = document.getElementById("analysed-heading");
-      if (heading && !document.getElementById("analysed-stale")) {
-        heading.after(el("p", {className: "notice", id: "analysed-stale"}, "A new analysis is ready. ",
-          el("a", {href: "/sessions", text: "Reload this list"})));
+      refreshAnalysed();
+    } else if (done.kind === "rebuild_index") {
+      refreshAnalysed();
+    }
+  }
+
+  // The analysed-sessions list is server-rendered; after a new result or an index rebuild,
+  // fetch this same page (same filters and page) and swap in its list and count.
+  async function refreshAnalysed() {
+    const results = get("analysed-results"), count = get("analysed-count");
+    if (!results) return;
+    results.setAttribute("aria-busy", "true");
+    try {
+      const response = await fetch(window.location.pathname + window.location.search,
+        {headers: {Accept: "text/html"}, credentials: "same-origin", cache: "no-store"});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
+      const freshResults = fresh.getElementById("analysed-results"), freshCount = fresh.getElementById("analysed-count");
+      if (!freshResults) throw new Error("No list in the page");
+      results.replaceChildren(...Array.from(freshResults.childNodes, (node) => document.importNode(node, true)));
+      if (count && freshCount) count.textContent = freshCount.textContent;
+      const stale = get("analysed-stale");
+      if (stale) stale.remove();
+    } catch (error) {
+      // Say the list is out of date rather than show a stale count as current.
+      if (!get("analysed-stale")) {
+        get("analysed-heading").after(el("p", {className: "notice", id: "analysed-stale"},
+          "This list may be out of date. ", el("a", {href: window.location.pathname + window.location.search, text: "Reload this list"})));
       }
+    } finally {
+      results.setAttribute("aria-busy", "false");
     }
   }
 

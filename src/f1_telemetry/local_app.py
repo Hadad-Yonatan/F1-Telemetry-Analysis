@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
 import signal
 import sqlite3
@@ -28,6 +29,11 @@ from f1_telemetry.library_service import LibraryService
 from f1_telemetry.library_web import create_app as create_library_app
 from f1_telemetry.library_web import _DIGEST, _artifact_bytes
 
+
+# The launcher recognises this app on a port by this name plus the per-run instance
+# identifier it finds in the data folder's server file (see docs/launcher-v1.md).
+APP_NAME = "f1-telemetry-app"
+SERVER_FILE = "server.json"
 
 APP_CSP = (
     "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
@@ -79,6 +85,8 @@ def create_app(runtime: RecordingRuntime):
     inventory = CaptureInventory(runtime)
     analysis = CaptureAnalysis(runtime, inventory)
     token = secrets.token_urlsafe(32)
+    instance = secrets.token_hex(16)
+    app.extensions["app_instance"] = {"instance": instance, "csrf_token": token}
 
     def response(data, status=200):
         return jsonify(schema_version=1, data=data), status
@@ -311,8 +319,54 @@ def create_app(runtime: RecordingRuntime):
             return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
         return run(cancel)
 
+    @app.get("/api/app/v1/instance")
+    def app_instance():
+        # Identity only, so the launcher can tell this app from another program on the port.
+        return response({"app": APP_NAME, "instance": instance})
+
+    @app.post("/api/app/v1/shutdown")
+    def shutdown():
+        def stop_server():
+            body(set())
+            request_stop = app.extensions.get("request_shutdown")
+            if request_stop is None:
+                raise AppError("This app was not started by the launcher or f1-telemetry-app; stop it where it runs.", 409)
+            job = runtime.status()
+            if (job is not None and job["state"] not in TERMINAL) or runtime.background_status() is not None:
+                raise AppError("An operation is running. Stop or cancel it first, then quit the app.", 409)
+            request_stop()
+            return response({"stopping": True}, 202)
+        return run(stop_server)
+
     register_settings(app, runtime, token=token, run=run, body=body, response=response)
     return app
+
+
+def write_server_file(runtime: RecordingRuntime, app, url: str, port: int) -> Path:
+    """Owner-only description of this running server for the launcher (atomic replace)."""
+    path = runtime.state_dir / SERVER_FILE
+    temporary = runtime.state_dir / f".{SERVER_FILE}.{os.getpid()}.tmp"
+    safe_path(path)
+    safe_path(temporary)
+    identity = app.extensions["app_instance"]
+    document = {"schema_version": 1, "app": APP_NAME, "instance": identity["instance"], "url": url, "port": port,
+                "pid": os.getpid(), "csrf_token": identity["csrf_token"]}
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(document, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+    return path
+
+
+def remove_server_file(path: Path, instance: str) -> None:
+    """Remove the server file only while it still describes this run."""
+    try:
+        if json.loads(path.read_text(encoding="utf-8")).get("instance") == instance:
+            path.unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -327,6 +381,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.error("HTTP port must be between 1 and 65535")
     runtime = None
     server = None
+    server_file = None
     stopped = threading.Event()
     previous = {}
     try:
@@ -337,12 +392,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         server.timeout = 0.2
         for name in (signal.SIGINT, signal.SIGTERM):
             previous[name] = signal.signal(name, lambda signum, frame: stopped.set())
-        print(f"Local telemetry app: http://{'[::1]' if args.host == '::1' else '127.0.0.1'}:{args.port}", flush=True)
+        app.extensions["request_shutdown"] = stopped.set
+        url = f"http://{'[::1]' if args.host == '::1' else '127.0.0.1'}:{args.port}"
+        server_file = write_server_file(runtime, app, url, args.port)
+        print(f"Local telemetry app: {url}", flush=True)
         while not stopped.is_set():
             server.handle_request()
+        print("Local telemetry app stopped.", flush=True)
     except (AppError, OSError, sqlite3.Error, ValueError) as error:
         raise SystemExit(f"Could not start the local app: {error}") from error
     finally:
+        if server_file is not None:
+            remove_server_file(server_file, app.extensions["app_instance"]["instance"])
         if runtime is not None:
             runtime.close()
         if server is not None:

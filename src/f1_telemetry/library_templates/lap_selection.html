@@ -20,6 +20,7 @@
       <thead><tr><th scope="col">Lap</th><th scope="col" class="num">Time</th><th scope="col">Eligibility</th><th scope="col" class="lap-table__pick"><span class="lap-table__long">Reference</span><span class="lap-table__short" aria-hidden="true">Ref.</span></th><th scope="col" class="lap-table__pick">Compare</th></tr></thead>
       <tbody id="lap-rows"></tbody>
     </table></div>
+    {% with channels = ("reference", "comparison") %}{% include "channel_key.html" %}{% endwith %}
     <p class="lap-choice__selection" id="lap-selection" aria-live="polite"></p>
     <div class="actions">
       <button class="btn btn--primary" id="lap-run" type="submit">Run analysis</button>
