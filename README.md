@@ -163,6 +163,23 @@ and only binds to loopback addresses.
 Use [controlled setup experiments](docs/setup-experiments-v1.md) to compare
 declared setup changes across eligible laps from verified Time Trial bundles.
 
+## Record from the local browser app
+
+```bash
+python -m pip install '.[library]'
+f1-telemetry-app
+```
+
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765) to check the Xbox telemetry
+connection, start recording, and stop safely. Refreshing or closing the page
+does not stop a recording. Use **Stop** before shutting down the app. The
+existing analysed-session library is available at `/sessions`.
+
+The app keeps recordings in `data/captures` and operation metadata in
+`data/app/app.sqlite3`. It binds HTTP only to loopback and adds no cloud service.
+See the [local recording app contract](docs/local-recording-app-v1.md) for
+startup options, interrupted-recording recovery, and current boundaries.
+
 ## Validate across circuits
 
 The tracked cross-circuit manifest locks capture identity, session invariants,

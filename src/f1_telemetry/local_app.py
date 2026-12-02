@@ -1,0 +1,165 @@
+"""Loopback-only browser controls around the quiet recording service."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import secrets
+import signal
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Sequence
+
+from flask import jsonify, render_template, request
+from werkzeug.exceptions import HTTPException
+from werkzeug.serving import make_server
+
+from f1_telemetry.app_runtime import AppError, RecordingRuntime, TERMINAL, safe_path
+from f1_telemetry.library import init_library
+from f1_telemetry.library_web import create_app as create_library_app
+
+
+APP_CSP = (
+    "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+    "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+
+
+def create_app(runtime: RecordingRuntime):
+    """The caller owns runtime.close(); request teardown never stops recording."""
+    safe_path(runtime.library_database)
+    init_library(runtime.library_database)
+    app = create_library_app(runtime.library_database, sessions_path="/sessions")
+    app.config["MAX_CONTENT_LENGTH"] = 1024
+    app.extensions["recording_runtime"] = runtime
+    token = secrets.token_urlsafe(32)
+
+    def response(data, status=200):
+        return jsonify(schema_version=1, data=data), status
+
+    def failure(message, status):
+        return jsonify(schema_version=1, error={"status": status, "message": message}), status
+
+    @app.before_request
+    def require_browser_authority():
+        if request.path.startswith("/api/app/v1/") and request.method not in ("GET", "HEAD", "OPTIONS"):
+            if request.headers.get("Origin") != request.host_url.rstrip("/"):
+                return failure("This action must come from this local app.", 403)
+            supplied = request.headers.get("X-CSRF-Token", "")
+            if not secrets.compare_digest(supplied.encode("utf-8"), token.encode("ascii")):
+                return failure("Refresh the app before trying this action again.", 403)
+
+    @app.after_request
+    def recording_headers(result):
+        if request.path == "/" or request.path.startswith("/api/app/v1/"):
+            result.headers["Content-Security-Policy"] = APP_CSP
+        return result
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        if request.path.startswith(("/api/app/v1/", "/api/v1/")):
+            return failure(error.description, error.code)
+        return render_template("error.html", error=error), error.code
+
+    def run(action):
+        try:
+            return action()
+        except AppError as error:
+            return failure(str(error), error.status)
+        except (sqlite3.Error, OSError):
+            return failure("Local operation storage is unavailable. Check permissions and restart the app.", 503)
+
+    def body(expected):
+        if request.mimetype != "application/json":
+            raise AppError("Expected a JSON request.", 415)
+
+        def unique(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("Duplicate field")
+                value[key] = item
+            return value
+
+        try:
+            value = json.loads(request.get_data(), object_pairs_hook=unique)
+        except (ValueError, UnicodeDecodeError) as error:
+            raise AppError("Malformed JSON request.", 400) from error
+        if type(value) is not dict or set(value) != expected:
+            raise AppError("Unexpected or missing request fields.", 400)
+        return value
+
+    @app.get("/")
+    def recording_page():
+        return render_template("record.html", csrf_token=token, udp_port=runtime.udp_port)
+
+    @app.get("/api/app/v1/status")
+    def status():
+        return run(lambda: response({"job": runtime.status()}))
+
+    @app.get("/api/app/v1/jobs/<job_id>")
+    def job_status(job_id):
+        def read():
+            job = runtime.status(job_id)
+            if job is None:
+                raise AppError("Operation not found.", 404)
+            return response({"job": job})
+        return run(read)
+
+    @app.post("/api/app/v1/<kind>")
+    def start(kind):
+        def create():
+            value = body({"request_id"})
+            job = runtime.start(kind, value["request_id"])
+            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+        return run(create)
+
+    @app.post("/api/app/v1/jobs/<job_id>/stop")
+    def stop(job_id):
+        def cancel():
+            body(set())
+            job = runtime.stop(job_id)
+            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+        return run(cancel)
+
+    return app
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run the local F1 25 recording app.")
+    parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--host", choices=("127.0.0.1", "localhost", "::1"), default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--udp-port", type=int, default=20777)
+    args = parser.parse_args(argv)
+    if not 1 <= args.port <= 65535:
+        parser.error("HTTP port must be between 1 and 65535")
+    runtime = None
+    server = None
+    stopped = threading.Event()
+    previous = {}
+    try:
+        runtime = RecordingRuntime(args.data_dir, udp_port=args.udp_port)
+        app = create_app(runtime)
+        server = make_server("127.0.0.1" if args.host == "localhost" else args.host,
+                             args.port, app, threaded=True)
+        server.timeout = 0.2
+        for name in (signal.SIGINT, signal.SIGTERM):
+            previous[name] = signal.signal(name, lambda signum, frame: stopped.set())
+        print(f"Local telemetry app: http://{'[::1]' if args.host == '::1' else '127.0.0.1'}:{args.port}", flush=True)
+        while not stopped.is_set():
+            server.handle_request()
+    except (AppError, OSError, sqlite3.Error, ValueError) as error:
+        raise SystemExit(f"Could not start the local app: {error}") from error
+    finally:
+        if runtime is not None:
+            runtime.close()
+        if server is not None:
+            server.server_close()
+        for name, handler in previous.items():
+            signal.signal(name, handler)
+
+
+if __name__ == "__main__":
+    main()

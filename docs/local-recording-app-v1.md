@@ -1,0 +1,84 @@
+# Local recording app
+
+Install the existing optional library extra, then run from the project:
+
+```sh
+python -m pip install -e ".[library]"
+python -m f1_telemetry.local_app
+# Installed command: f1-telemetry-app
+```
+
+Open http://127.0.0.1:8765. Enable F1 25 UDP telemetry on the Xbox, use the
+Mac LAN address and UDP port 20777, then drive onto the track. Check connection
+performs a bounded 15-second probe without creating a capture. Start recording
+preserves preflight and subsequent datagrams; Stop waits for safe file closure.
+Recordings continue when the browser refreshes or closes. Incoming traffic
+becomes stale after three seconds of silence, but this does not stop recording.
+A successful probe is labelled as the last check result, not a continuous monitor.
+
+`--port`, `--udp-port` and `--data-dir` are server startup options. Browser requests
+cannot choose filesystem paths, upload files, change receiver configuration or
+execute shell commands. HTTP host choices are loopback only. The optional extra
+remains separate from the core offline analyzer. The double-click launcher and
+full session-management interface are later tasks.
+
+## Ownership and storage
+
+One runtime owns `data/app/server.lock` for its lifetime. Every probe or recording
+holds `data/app/operation.lock`; another operation returns HTTP 409. A small
+SQLite app registry, `data/app/app.sqlite3`, is separate from the rebuildable
+analysis library. It stores generated operation/capture identifiers and states,
+not raw telemetry. Captures use generated no-overwrite filenames in
+`data/captures`. Data directories must be real local directories without symlink
+components. The app rejects changed managed-directory identities; do not move
+or replace these directories while it is running. Other programs running as the
+same OS user are trusted; this is not a filesystem sandbox against that user.
+
+The registry commits accepted work before the receiver thread starts. A repeated
+request identifier returns the same operation; conflicting reuse is rejected.
+Receiver callbacks update memory only. Final status commits after the receiver
+closes, so a failed write, flush or registry transaction cannot produce Saved.
+A final registry failure retains the raw file and reports an error. On restart,
+nonterminal operations become Interrupted without resuming, deleting or repairing
+raw files. This includes safely closed files whose final registry update failed.
+Graceful SIGINT/SIGTERM waits for the receiver to close before releasing locks.
+A hard process kill can leave a truncated final record; it is never labelled as
+a completed capture on restart. Stop requests are safe and repeatable.
+
+The application composes the existing read-only library. Its original factory
+and `/api/v1` responses stay compatible; in the full app, sessions are at
+`/sessions` and recording is at `/`. Existing verified artifact serving and
+opaque-origin report sandbox remain unchanged.
+
+## Browser authority
+
+The app binds only to loopback, rejects untrusted Host values, and requires the
+exact same Origin plus a per-instance token on every `/api/app/v1` mutation.
+There is no wildcard CORS. The recording document permits only local scripts
+and local status polling; report artifacts retain their stricter CSP and cannot
+read the parent document. Refresh the page after restarting the server so its
+token belongs to the current instance. No accounts, cloud services, external
+requests, public hosting or game control are added.
+
+## API
+
+Responses are schema 1 envelopes with `data` or `error`.
+
+- `GET /api/app/v1/status`: current or most recent operation.
+- `GET /api/app/v1/jobs/<id>`: one operation.
+- `POST /api/app/v1/probe` or `/record`: JSON containing only a 32-character
+  lowercase hexadecimal `request_id`, plus Origin and X-CSRF-Token headers.
+- `POST /api/app/v1/jobs/<id>/stop`: empty JSON object and the same authority.
+
+No percentage is invented; stages, packet/byte counts and elapsed time are
+reported. Success of the underlying recording service is not exposed as Saved
+until the metadata transaction also succeeds.
+
+## Verification boundary
+
+Automated proof uses production loopback UDP sockets, actual CLI processes and
+Chromium. It covers no-file connection checks, exact preflight/active payloads,
+empty datagrams, silent stop, two tabs/refresh, stale recovery, duplicate requests,
+lock ownership, graceful shutdown, hard-kill recovery, registry/storage failures,
+request authority and report isolation. It does not validate a real Xbox session.
+Telemetry analysis and capture/schema contracts are unchanged.

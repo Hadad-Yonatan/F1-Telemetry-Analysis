@@ -13,6 +13,7 @@ a { color: var(--accent); text-underline-offset: .14em; }
 button, input, select { font: inherit; }
 input, select { width: 100%; min-width: 0; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .25rem; }
 button { color: var(--surface); background: var(--accent); border: 0; border-radius: .25rem; padding: .45rem .8rem; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: .18rem solid var(--accent); outline-offset: .15rem; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .85rem; background: var(--panel); padding: 1rem; border-radius: .5rem; }
 .filters label, .filters .field { display: grid; gap: .25rem; }
