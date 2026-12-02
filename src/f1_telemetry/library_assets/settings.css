@@ -22,6 +22,10 @@
 .storage-warning { display: block; color: var(--attention-ink); font-size: .875rem; }
 .path { overflow-wrap: anywhere; }
 
+.cache-summary { margin: .75rem 0 .25rem; font: 600 1.15rem/1.3 var(--font-board); }
+.cache-summary[data-state="unreadable"] { color: var(--attention-ink); font: inherit; }
+#cache-error { color: var(--live-ink); }
+
 .rebuild-row { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0 .5rem; }
 .rebuild-status p { margin: .5rem 0 0; }
 .rebuild-status__stage { font: 600 1.15rem/1.3 var(--font-board); }

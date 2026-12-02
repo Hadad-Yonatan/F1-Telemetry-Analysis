@@ -75,7 +75,10 @@ No pickle or other object deserialization is used.
 - Writes go to a new temporary SQLite file in the cache directory, are
   fsynced, and atomically replace the entry. Interrupted or failed writes
   leave no entry and remove the temporary file. At most 32 entries are kept;
-  older entries and day-old temporary files are removed.
+  the least recently used entries and day-old temporary files are removed. A
+  verified hit sets its entry's modification time to now (through the open
+  descriptor, never a symlink), so eviction follows last use, not write time.
+  Failing to update that time never fails the hit.
 
 ## Failures
 
@@ -102,5 +105,24 @@ symlink, or that has one in its path, is never read or written.
   `--cache-dir PATH`; `--no-cache` disables it. The two options are mutually
   exclusive. A one-line cache outcome is printed on stderr.
 
-App integration, browser cache clearing and the measured performance gate are
-separate work (Task 12).
+## Local app
+
+- The app's analysis worker passes an explicit `AnalysisCache` for the fixed
+  folder `cache/` under the app's data directory (`--cache-dir`, set only by
+  the parent; nothing comes from HTTP). The folder is created on the first
+  store; a symlinked or unusable folder means the analysis runs uncached.
+- Any unexpected (non-`ValueError`) failure of a cached analysis is retried
+  once with no cache, so a cache fault can never fail or change an analysis.
+  Capture errors (`ValueError`) are reported exactly as without the cache.
+- The job snapshot records `cache` as `hit`, `miss` or `off` for information
+  only; it never enters results or artifacts. Lease, cancel, finishing and
+  recovery are unchanged: the cache is read and written only by the worker
+  while it holds the operation lease.
+- Settings shows the entry count and size and can clear the cache (see
+  `docs/local-settings-v1.md`). Clearing removes only regular files with the
+  cache's own names (`<40 hex>.analysis-cache.sqlite3` entries and
+  `.tmp-analysis-cache-*.sqlite3` temporaries) through a descriptor of the
+  real cache folder. Other files, subfolders and symlinks are left alone, and
+  a symlinked cache folder is refused.
+- Measured performance (Monaco, motion required): see the Task 12 pull
+  request; the numbers are machine-specific and are not repeated here.

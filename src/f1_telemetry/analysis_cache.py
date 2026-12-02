@@ -511,19 +511,22 @@ class AnalysisCache:
                 raise CacheEntryError("entry exceeds the size bound")
             with os.fdopen(descriptor, "rb", closefd=False) as file:
                 image = file.read(MAX_ENTRY_BYTES + 1)
+            if len(image) != info.st_size:
+                raise CacheEntryError("entry changed while reading")
+            connection = sqlite3.connect(":memory:")
+            try:
+                connection.deserialize(image)
+                del image
+                connection.execute("PRAGMA query_only = ON")
+                connection.execute("PRAGMA trusted_schema = OFF")
+                loaded = self._read_entry(connection, request)
+            finally:
+                connection.close()
+            if loaded is not None:
+                _mark_used(descriptor)
+            return loaded
         finally:
             os.close(descriptor)
-        if len(image) != info.st_size:
-            raise CacheEntryError("entry changed while reading")
-        connection = sqlite3.connect(":memory:")
-        try:
-            connection.deserialize(image)
-            del image
-            connection.execute("PRAGMA query_only = ON")
-            connection.execute("PRAGMA trusted_schema = OFF")
-            return self._read_entry(connection, request)
-        finally:
-            connection.close()
 
     def _read_entry(self, connection: sqlite3.Connection, request: _Request) -> PreparedIntermediates | None:
         schema = tuple(connection.execute(
@@ -732,6 +735,8 @@ class AnalysisCache:
                     pass
 
     def _prune(self, directory: Path) -> None:
+        # A verified hit refreshes its entry's modification time (_mark_used), so
+        # this keeps the most recently used entries, not the most recently written.
         entries = []
         for item in directory.iterdir():
             if _ENTRY_NAME.match(item.name):
@@ -760,6 +765,127 @@ def _fsync_directory(directory: Path) -> None:
         pass
     finally:
         os.close(descriptor)
+
+
+def _mark_used(descriptor: int) -> None:
+    """Record a verified hit as the entry's last use, for least-recently-used pruning."""
+    try:
+        os.utime(descriptor)
+    except OSError:
+        pass  # Only eviction order depends on it; never fail a hit for it.
+
+
+# --- maintenance (the local app's Settings page) ---------------------------------
+
+@dataclass(frozen=True)
+class CacheSummary:
+    """Read-only view of a cache directory: entries and bytes of the cache's own files."""
+
+    state: str  # "empty", "ok", "incomplete" or "unreadable"
+    entries: int = 0
+    files: int = 0
+    size_bytes: int = 0
+
+
+@dataclass(frozen=True)
+class ClearOutcome:
+    removed: int = 0
+    freed_bytes: int = 0
+    skipped: int = 0  # cache-named items that are not regular files (e.g. symlinks): left alone
+
+
+def _own_file(name: str) -> bool:
+    """Names only this cache writes: entries and its temporary files."""
+    return bool(_ENTRY_NAME.match(name)) or (name.startswith(_TEMPORARY_PREFIX) and name.endswith(".sqlite3"))
+
+
+def _open_real_directory(directory: str | Path) -> int | None:
+    """A descriptor for a resolved real directory, None if absent; refuses symlinks."""
+    path = os.path.abspath(directory)
+    if os.path.realpath(path) != path:
+        raise CacheEntryError("cache directory must be a resolved real directory, not a symlink")
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_DIRECTORY", 0)
+                             | getattr(os, "O_CLOEXEC", 0))
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise CacheEntryError("cache directory is not a readable real directory") from error
+    if not stat.S_ISDIR(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise CacheEntryError("cache directory is not a directory")
+    return descriptor
+
+
+def summarize_directory(directory: str | Path) -> CacheSummary:
+    """Count this cache's entries and bytes without following links or reading entries."""
+    try:
+        descriptor = _open_real_directory(directory)
+    except (CacheEntryError, OSError):
+        return CacheSummary("unreadable")
+    if descriptor is None:
+        return CacheSummary("empty")
+    entries = files = size = 0
+    complete = True
+    try:
+        with os.scandir(descriptor) as items:
+            for item in items:
+                if not _own_file(item.name):
+                    continue
+                try:
+                    info = item.stat(follow_symlinks=False)
+                except OSError:
+                    complete = False
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    files += 1
+                    size += info.st_size
+                    entries += bool(_ENTRY_NAME.match(item.name))
+    except OSError:
+        return CacheSummary("unreadable")
+    finally:
+        os.close(descriptor)
+    state = "incomplete" if not complete else "ok" if files else "empty"
+    return CacheSummary(state, entries, files, size)
+
+
+def clear_directory(directory: str | Path) -> ClearOutcome:
+    """Delete this cache's entries and temporary files in one real directory.
+
+    Only regular files with the cache's own names are removed, through a
+    descriptor of the directory, so nothing outside it (and nothing a symlink
+    points to) is touched. Other files and subdirectories are left alone. A
+    symlinked or unreadable directory raises CacheEntryError; an absent one is
+    simply empty. The caller must make sure no analysis uses the cache meanwhile.
+    """
+    descriptor = _open_real_directory(directory)
+    if descriptor is None:
+        return ClearOutcome()
+    removed = freed = skipped = 0
+    try:
+        with os.scandir(descriptor) as items:
+            names = sorted(item.name for item in items if _own_file(item.name))
+        for name in names:
+            try:
+                info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                skipped += 1
+                continue
+            try:
+                os.unlink(name, dir_fd=descriptor)
+            except FileNotFoundError:
+                continue
+            removed += 1
+            freed += info.st_size
+        try:
+            os.fsync(descriptor)
+        except OSError:
+            pass  # The removals happened; durability of the directory listing is best effort.
+    finally:
+        os.close(descriptor)
+    return ClearOutcome(removed, freed, skipped)
 
 
 def _recheck_policy(session: PreparedSession, request: _Request) -> None:

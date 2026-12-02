@@ -45,6 +45,9 @@ from f1_telemetry.app_runtime import ID, TERMINAL, AppError, safe_path
 KIND = "analyze"
 STAGING_DIRECTORY = "analysis-jobs"
 BUNDLE_DIRECTORY = "analysis"
+# The app-managed verified analysis cache (derived data only; see docs/analysis-cache-v1.md).
+CACHE_DIRECTORY = "cache"
+CACHE_OUTCOMES = ("hit", "miss", "off")
 # Test-only: while the named file exists the child pauses before analysing.
 TEST_HOLD_ENV = "F1_TELEMETRY_ANALYSIS_TEST_HOLD"
 EXIT_LEASE, EXIT_PARENT = 3, 4
@@ -96,6 +99,11 @@ def staging_root(runtime) -> Path:
 
 def bundle_root(runtime) -> Path:
     return runtime.root / BUNDLE_DIRECTORY
+
+
+def cache_root(runtime) -> Path:
+    """The fixed cache directory; the cache itself refuses it if it is not a real directory."""
+    return runtime.root / CACHE_DIRECTORY
 
 
 def _ensure_directory(path: Path) -> Path:
@@ -394,7 +402,8 @@ class CaptureAnalysis:
             command = [sys.executable, "-m", "f1_telemetry.app_analysis",
                        "--capture", str(self.runtime.captures / job["basename"]),
                        "--staging", str(staging), "--lock", str(self.runtime.operation_lock),
-                       "--lease-fd", str(lease.fd), "--parent-fd", str(read_end)]
+                       "--lease-fd", str(lease.fd), "--parent-fd", str(read_end),
+                       "--cache-dir", str(cache_root(self.runtime))]
             if job.get("reference_lap") is not None:
                 command += ["--reference", str(job["reference_lap"]),
                             "--compare", ",".join(str(lap) for lap in job["comparison_laps"])]
@@ -487,6 +496,9 @@ class CaptureAnalysis:
         if event != "done" or process.returncode != 0:
             return "failed", "The analysis stopped unexpectedly. Nothing was saved; retry the analysis.", \
                 self._persist(job, "failed")
+        if outcome.get("cache") in CACHE_OUTCOMES:
+            # Informational only (whether verified cached intermediates were reused); never in results.
+            update(cache=outcome["cache"])
         return self._publish(job, stop, update, staging / "bundle")
 
     def _persist(self, job, state):
@@ -587,6 +599,7 @@ def child_main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--parent-fd", type=int, required=True)
     parser.add_argument("--reference", type=int)
     parser.add_argument("--compare", type=lambda text: [int(lap) for lap in text.split(",")])
+    parser.add_argument("--cache-dir", type=Path)
     args = parser.parse_args(argv)
     if not _hold_lease(args.lease_fd, args.lock):
         return EXIT_LEASE
@@ -605,7 +618,7 @@ def child_main(argv: Sequence[str] | None = None) -> int:
         selection = {}
         if args.reference is not None:
             selection = dict(reference_lap=args.reference, comparison_laps=args.compare)
-        result = analyze_capture(args.capture, motion="auto", session_policy="time-trial", **selection)
+        result, cache_outcome = _analyse(analyze_capture, args, selection)
         _emit(event="stage", stage="Writing results")
         write_analysis_bundle(result, args.staging / "bundle")
     except ValueError as error:
@@ -615,8 +628,37 @@ def child_main(argv: Sequence[str] | None = None) -> int:
     except Exception as error:  # Reported to the parent as a failed analysis.
         _emit(event="failed", detail=type(error).__name__)
         return 1
-    _emit(event="done")
+    _emit(event="done", cache=cache_outcome)
     return 0
+
+
+def _analyse(analyze_capture, args, selection):
+    """Analyse with the app's cache, falling back to a plain uncached analysis on any cache fault.
+
+    The cache only changes speed (byte-identical results). Capture problems are
+    ValueErrors and are raised exactly as without the cache; any other failure
+    with the cache enabled is retried once without it, so a cache fault can never
+    fail or change an analysis.
+    """
+    options = dict(motion="auto", session_policy="time-trial", **selection)
+    cache = None
+    if args.cache_dir is not None:
+        try:
+            from f1_telemetry.analysis_cache import AnalysisCache
+
+            cache = AnalysisCache(args.cache_dir)
+        except Exception:
+            cache = None
+    if cache is not None:
+        try:
+            result = analyze_capture(args.capture, cache=cache, **options)
+        except ValueError:
+            raise
+        except Exception:
+            cache = None
+        else:
+            return result, cache.stats.last_outcome if cache.stats.last_outcome in CACHE_OUTCOMES else "miss"
+    return analyze_capture(args.capture, **options), "off"
 
 
 if __name__ == "__main__":
