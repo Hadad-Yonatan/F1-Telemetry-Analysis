@@ -250,11 +250,82 @@ class WorkspaceBrowserTests(unittest.TestCase):
                 expect(charts).to_have_attribute("data-cursor-distance", "0.000")
                 self.assertNotEqual(end, "0.000")
                 # The canonical lap values fit without a hidden scroll at every width.
-                self.assertTrue(page.locator("#workspace-facts .scroll").evaluate(
-                    "node => node.scrollWidth <= node.clientWidth"))
+                for table in page.locator("#workspace-facts .scroll").all():
+                    self.assertTrue(table.evaluate("node => node.scrollWidth <= node.clientWidth"))
                 box = page.locator(FRAME).bounding_box()
                 self.assertLessEqual(box["x"] + box["width"], width)
                 self.screenshot(page, f"workspace-{width}x{height}")
+                self.assert_clean(page, width)
+
+
+    def task08_screenshot(self, page, name):
+        if PROOF:
+            Path(PROOF).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(PROOF) / f"task08-{name}.png"), full_page=True)
+
+    def test_ranked_region_links_show_the_chart_range_in_the_report(self):
+        bundle_id = self.motion_bundle()
+        page = self.page(f"/workspace/{bundle_id}", 1440, 900)
+        frame = self.frame(page)
+        charts = frame.get_by_label("Synchronized telemetry charts")
+        select = frame.get_by_role("combobox", name="Comparison lap")
+        self.assertNotEqual(select.input_value(), "5")
+        history = page.evaluate("history.length")
+        link = page.locator('section[data-comparison-lap="5"] li[data-region-index="0"] a[data-chart-link]')
+        expect(link).to_have_text("Show on charts")
+        link.click()
+        # The report switches to that comparison and zooms to the region's chart range.
+        expect(select).to_have_value("5")
+        expect(charts).to_have_attribute("data-range-start", "100.000")
+        expect(charts).to_have_attribute("data-range-end", "350.000")
+        expect(charts).to_have_attribute("data-cursor-distance", "200.000")
+        expect(frame.locator('.region-item.selected')).to_have_attribute("data-region-index", "0")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "workspace-frame")
+        self.assertEqual(page.evaluate("history.length"), history)
+        # After the view changes, the same link works again, from the keyboard too.
+        frame.get_by_role("button", name="Reset view").click()
+        expect(charts).to_have_attribute("data-range-start", "0.000")
+        link.focus()
+        page.keyboard.press("Enter")
+        expect(charts).to_have_attribute("data-range-start", "100.000")
+        expect(charts).to_have_attribute("data-range-end", "350.000")
+        self.task08_screenshot(page, "workspace-1440x900-region-link")
+        # Fragment navigation only: the frame fetched the verified report once and nothing else.
+        self.assertEqual(len(self.frame_requests), 1)
+        self.assert_clean(page, 1440)
+
+    def test_links_work_without_the_workspace_script(self):
+        bundle_id = self.motion_bundle()
+        context = self.browser.new_context(viewport={"width": 1280, "height": 800})
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.route("**/library_assets/workspace.js", lambda route: route.abort())
+        page.goto(f"{self.base}/workspace/{bundle_id}")
+        frame = page.frame_locator(FRAME)
+        expect(frame.locator(".telemetry-chart").first).to_be_attached()
+        page.locator('section[data-comparison-lap="5"] li[data-region-index="0"] a[data-chart-link]').click()
+        charts = frame.get_by_label("Synchronized telemetry charts")
+        expect(frame.get_by_role("combobox", name="Comparison lap")).to_have_value("5")
+        expect(charts).to_have_attribute("data-range-start", "100.000")
+        expect(page).to_have_url(f"{self.base}/workspace/{bundle_id}")
+
+    def test_findings_and_evidence_fit_and_disclose_by_keyboard(self):
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                page = self.page(f"/workspace/{self.bundle_id}", width, height)
+                self.frame(page)
+                expect(page.get_by_role("heading", name="Where time was lost")).to_be_visible()
+                summary = page.locator("#consistency > summary")
+                summary.focus()
+                page.keyboard.press("Enter")
+                expect(page.locator("#consistency")).to_have_attribute("open", "")
+                expect(page.locator("#consistency-laps")).to_be_visible()
+                for details in page.locator("details").all():
+                    details.evaluate("node => { node.open = true; }")
+                # Every evidence table fits its width: no hidden horizontal scroll, even at 390 px.
+                for scroll in page.locator("#workspace-findings .scroll, #workspace-evidence .scroll").all():
+                    self.assertTrue(scroll.evaluate("node => node.scrollWidth <= node.clientWidth"))
+                self.task08_screenshot(page, f"workspace-{width}x{height}-evidence-open")
                 self.assert_clean(page, width)
 
 
