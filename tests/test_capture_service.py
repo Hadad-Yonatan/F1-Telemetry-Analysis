@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from f1_telemetry.capture import CaptureServiceError, record_capture, run_capture
-from f1_telemetry.capture_format import CaptureWriter, iter_capture
+from f1_telemetry.capture_format import CaptureWriter, TruncatedCaptureError, iter_capture
 from f1_telemetry.probe import (
     MAX_DIAGNOSTIC_IDENTITIES, ProbeStats, UdpBindError, bind_udp_socket,
     check_connection, connection_ready, main as probe_main,
@@ -125,6 +125,40 @@ class CaptureServiceTests(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 record_capture(self.path, connection_timeout=0, stop_event=stop, on_status=observe)
         self.assertNotIn("saved", states)
+
+    def test_interrupt_during_partial_write_never_reports_saved(self):
+        states = []
+        udp = FakeCaptureSocket([(b"raw", self.sender)])
+        def partial_write(writer, *_args, **_kwargs):
+            writer._file.write(b"PKT1partial")
+            raise KeyboardInterrupt()
+        with patch("f1_telemetry.capture.bind_udp_socket", return_value=udp), patch.object(CaptureWriter, "write_datagram", partial_write):
+            with self.assertRaises(KeyboardInterrupt):
+                record_capture(self.path, connection_timeout=0,
+                               on_status=lambda status: states.append(status.state))
+        self.assertNotIn("saved", states)
+        self.assertTrue(self.path.exists())
+        with self.assertRaises(TruncatedCaptureError):
+            list(iter_capture(self.path))
+
+    def test_destination_created_after_initial_check_is_not_overwritten(self):
+        def bind(*_args):
+            self.path.write_bytes(b"concurrent capture")
+            return FakeCaptureSocket([])
+        with patch("f1_telemetry.capture.bind_udp_socket", side_effect=bind):
+            with self.assertRaises(FileExistsError):
+                record_capture(self.path, connection_timeout=0)
+        self.assertEqual(self.path.read_bytes(), b"concurrent capture")
+
+    def test_parent_directory_collision_is_structured_storage_error(self):
+        parent = Path(self.temp.name) / "not-a-directory"
+        parent.write_bytes(b"keep")
+        with patch("f1_telemetry.capture.bind_udp_socket", return_value=FakeCaptureSocket([])):
+            with self.assertRaises(CaptureServiceError) as raised:
+                record_capture(parent / "capture.f1cap", connection_timeout=0)
+        self.assertEqual(raised.exception.code, "io_failed")
+        self.assertIsNone(raised.exception.output_path)
+        self.assertEqual(parent.read_bytes(), b"keep")
 
     def test_write_failure_closes_file_and_never_reports_saved(self):
         states = []

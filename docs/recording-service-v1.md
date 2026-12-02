@@ -42,7 +42,9 @@ emitted at receive polling intervals; preflight progress uses its existing
 Observers run synchronously and must return promptly. Their ordinary
 `Exception` failures are counted and ignored so a broken view does not abort
 packet preservation. The final result reports the count. Process-control
-exceptions are not swallowed as observer failures. There is no implied task
+exceptions are not swallowed as observer failures. Ctrl+C at a receive boundary
+stops normally; an interrupt during writing or flushing propagates and never
+reports the file as saved. There is no implied task
 queue, persistence, browser transport, or automatic shutdown mechanism: those
 belong to the application that owns the thread and stop event.
 

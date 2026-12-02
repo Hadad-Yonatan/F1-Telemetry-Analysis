@@ -155,26 +155,31 @@ def record_capture(
                 records_written = writer.records_written
                 notify("recording")
                 next_status = time.monotonic() + RECEIVE_POLL_SECONDS
-                try:
-                    while not stop.is_set():
-                        try:
-                            payload, sender = udp_socket.recvfrom(65_535)
-                        except socket.timeout:
-                            pass
-                        else:
-                            # Preserve exact bytes before inspecting their header.
-                            writer.write_datagram(payload, sender)
-                            records_written = writer.records_written
-                            stats.observe(payload, sender)
-                        now = time.monotonic()
-                        if now >= next_status:
-                            notify("recording")
-                            next_status = now + RECEIVE_POLL_SECONDS
-                except KeyboardInterrupt:
-                    stop.set()
+                while not stop.is_set():
+                    try:
+                        payload, sender = udp_socket.recvfrom(65_535)
+                    except socket.timeout:
+                        pass
+                    except KeyboardInterrupt:
+                        # Only a receive boundary is safe to treat as a normal
+                        # stop. Interrupted writes/flushes must never be saved.
+                        stop.set()
+                    else:
+                        # Preserve exact bytes before inspecting their header.
+                        writer.write_datagram(payload, sender)
+                        records_written = writer.records_written
+                        stats.observe(payload, sender)
+                    now = time.monotonic()
+                    if now >= next_status:
+                        notify("recording")
+                        next_status = now + RECEIVE_POLL_SECONDS
                 notify("stopping")
-    except FileExistsError:
-        raise
+    except FileExistsError as error:
+        if (not created and error.filename is not None
+                and Path(error.filename) == output_path):
+            raise
+        raise CaptureServiceError("io_failed", str(error), stats,
+                                  output_path if created else None) from error
     except UdpBindError as error:
         raise CaptureServiceError("bind_failed", str(error), stats, None) from error
     except OSError as error:
