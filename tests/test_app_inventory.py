@@ -316,7 +316,8 @@ class InventoryApiTests(unittest.TestCase):
     def test_active_recording_is_excluded_and_never_inspected(self):
         with patch.object(app_inventory, "inspect_capture", side_effect=AssertionError("inspected")) as spy:
             job = self.post("/api/app/v1/record", {"request_id": uuid.uuid4().hex}).json["data"]["job"]
-            wait_for(lambda: bound(self.port))
+            wait_for(lambda: self.runtime.status()["listening"])
+            self.assertTrue(bound(self.port))
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
                 for payload in (make_packet(2), make_packet(6)):
                     udp.sendto(payload, ("127.0.0.1", self.port))

@@ -92,7 +92,8 @@ class ShellBrowserTests(unittest.TestCase):
         self.streaming.set()
 
         def run():
-            wait_for(lambda: bound(self.udp_port))
+            # The job may not exist yet: the click that starts it is asynchronous.
+            wait_for(lambda: (job := self.runtime.status()) and job["listening"])
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
                 while self.streaming.is_set():
                     for packet_id in (2, 6, 0):
@@ -121,6 +122,7 @@ class ShellBrowserTests(unittest.TestCase):
         page.keyboard.press("Enter")
         self.stream()
         expect(page.get_by_role("status")).to_have_text("Recording", timeout=8000)
+        self.assertTrue(bound(self.udp_port))
         job = self.runtime.status()
         for label in ("Sessions", "Analysis", "Settings"):
             self.nav(page, label)
@@ -162,6 +164,7 @@ class ShellBrowserTests(unittest.TestCase):
         page.get_by_role("button", name="Start recording").click()
         self.stream()
         expect(page.get_by_role("status")).to_have_text("Recording", timeout=8000)
+        self.assertTrue(bound(self.udp_port))
         self.streaming.clear()
         self.nav(page, "Analysis")
         strip = page.get_by_role("complementary", name="Recording status")
