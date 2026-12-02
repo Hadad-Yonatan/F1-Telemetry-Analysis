@@ -12,7 +12,7 @@ from unittest.mock import patch
 from f1.packets import PacketEventData, PacketSessionData
 
 from f1_telemetry.capture_format import (
-    CaptureFormatError, CaptureWriter, TruncatedCaptureError,
+    FILE_HEADER, RECORD_HEADER, CaptureFormatError, CaptureWriter, TruncatedCaptureError,
     iter_capture, iter_capture_records, read_capture_header,
 )
 from f1_telemetry.capture_inventory import (
@@ -251,12 +251,32 @@ class CaptureInventoryTests(_CaptureFixture, unittest.TestCase):
 
     def test_growing_source_is_bounded_to_original_size_and_never_verified(self):
         path = self.write([session_packet()] * 600)
+        original_size = path.stat().st_size
+        record = path.read_bytes()[FILE_HEADER.size:FILE_HEADER.size + RECORD_HEADER.size + len(session_packet())]
+        observations = []
         def append(value):
+            observations.append(value)
             with path.open("ab") as output:
-                output.write(b"appended junk")
+                output.write(record)
         result = inspect_capture(self.root, path.name, on_progress=append)
         self.assertEqual(result.status, "changed")
         self.assertEqual(result.records_read, 600)
+        self.assertEqual(observations[-1].bytes_read, original_size)
+        self.assertTrue(all(value.bytes_read <= original_size for value in observations))
+
+    def test_cancellation_requested_by_eof_observer_never_returns_verified(self):
+        path = self.write([session_packet()])
+        original = path.read_bytes()
+        stop = threading.Event()
+        def cancel_at_eof(value):
+            if value.bytes_read == value.source_size_bytes:
+                stop.set()
+        result = inspect_capture(self.root, path.name, stop_event=stop, on_progress=cancel_at_eof)
+        self.assertEqual(result.status, "cancelled")
+        self.assertEqual(result.records_read, 1)
+        self.assertIsNone(result.source_sha256)
+        self.assertIsNone(result.track_id)
+        self.assertEqual(path.read_bytes(), original)
 
     def test_source_read_error_propagates_without_mutating_original(self):
         path = self.write([session_packet()])
