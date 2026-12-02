@@ -8,20 +8,23 @@ import secrets
 import signal
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Sequence
 
-from flask import abort, jsonify, render_template, request
+from flask import abort, jsonify, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
-from f1_telemetry.app_analysis import CaptureAnalysis
+from f1_telemetry.app_analysis import CaptureAnalysis, format_lap_time
 from f1_telemetry.app_inventory import CaptureInventory
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.app_settings import register_settings
 from f1_telemetry.library import init_library
+from f1_telemetry.library_service import LibraryService
 from f1_telemetry.library_web import create_app as create_library_app
+from f1_telemetry.library_web import _DIGEST
 
 
 APP_CSP = (
@@ -166,6 +169,48 @@ def create_app(runtime: RecordingRuntime):
             abort(404)
         # Choosing laps starts analyses from this page, so it carries the mutation token.
         return render_template("lap_selection.html", capture_id=capture_id, csrf_token=token)
+
+    library = LibraryService(runtime.library_database)
+
+    def workspace_capture(digest):
+        """The verified recording in this app that a result came from, if any (read-only)."""
+        try:
+            with closing(runtime._connect()) as db:
+                row = db.execute(
+                    "SELECT c.id, c.basename, c.display_name FROM captures c "
+                    "JOIN capture_verifications v ON v.capture_id = c.id "
+                    "WHERE v.sha256 = ? AND v.status = 'verified' ORDER BY c.basename LIMIT 1",
+                    (digest,)).fetchone()
+        except (sqlite3.Error, OSError):
+            return None
+        return None if row is None else dict(row)
+
+    @app.get("/workspace/<bundle_id>")
+    def workspace_page(bundle_id):
+        """One analysis result: identity and canonical lap values outside, the verified report inside."""
+        if _DIGEST.fullmatch(bundle_id) is None:
+            abort(404)
+        session = library.get_session(bundle_id)
+        if session is None or library.get_artifact(bundle_id, "report.html", manifested_only=True) is None:
+            abort(404, description="This analysis result is not available.")
+        times = {lap.number: lap.official_lap_time_ms for lap in library.list_laps(bundle_id)}
+        comparisons = library.list_comparisons(bundle_id)
+        reference = comparisons[0]["reference_lap"] if comparisons else None
+        laps = [{"number": item["comparison_lap"], "delta": f"{item['official_delta_s']:+.3f} s",
+                 "time": format_lap_time(times[item["comparison_lap"]]) if times.get(item["comparison_lap"]) else None}
+                for item in comparisons]
+        capture = workspace_capture(session.capture_sha256)
+        change = None
+        if capture is not None and reference is not None:
+            change = url_for("analysis_page", capture_id=capture["id"], reference=reference,
+                             compare=",".join(str(lap["number"]) for lap in sorted(laps, key=lambda lap: lap["number"])))
+        response_ = app.make_response(render_template(
+            "workspace.html", session=session.summary, capture=capture, change_url=change,
+            reference=reference, reference_time=format_lap_time(times[reference]) if times.get(reference) else None,
+            laps=laps, motion=library.get_motion(bundle_id), corners=bool(library.list_corners(bundle_id))))
+        # Own-app scripts plus only same-origin frames; the frame itself keeps the artifact sandbox.
+        response_.headers["Content-Security-Policy"] = APP_CSP + "; frame-src 'self'"
+        return response_
 
     @app.get("/api/app/v1/status")
     def status():

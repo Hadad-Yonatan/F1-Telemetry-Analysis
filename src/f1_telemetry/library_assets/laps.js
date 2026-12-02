@@ -38,7 +38,9 @@
 
   const lapList = (laps) => laps.length === 1 ? `lap ${laps[0]}` : `laps ${laps.slice(0, -1).join(", ")} and ${laps[laps.length - 1]}`;
   const describe = (reference, laps) => `Reference lap ${reference} · comparing ${lapList(laps)}`;
-  const sessionLink = (bundleId, text) => el("a", {href: `/sessions/${encodeURIComponent(bundleId)}`, text});
+  // Every result opens in the telemetry workspace (the report with app controls around it).
+  const workspaceUrl = (bundleId) => `/workspace/${encodeURIComponent(bundleId)}`;
+  const sessionLink = (bundleId, text) => el("a", {href: workspaceUrl(bundleId), text});
 
   // -- Analysis index: recordings that have a first analysis -----------------------------------
   const picker = get("lap-picker");
@@ -288,7 +290,7 @@
     event.preventDefault();
     if (busy() || reference === null || !compare.size) return;
     const existing = matching();
-    if (existing) { location.href = `/sessions/${encodeURIComponent(existing.bundle_id)}`; return; }
+    if (existing) { location.href = workspaceUrl(existing.bundle_id); return; }
     // A retried click for the same selection reuses its request ID, so it never starts a second run.
     if (!pending || pending.key !== key()) pending = {key: key(), id: crypto.randomUUID().replaceAll("-", "")};
     sending = true;
