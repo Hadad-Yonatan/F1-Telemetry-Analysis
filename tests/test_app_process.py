@@ -78,7 +78,8 @@ class AppProcessTests(unittest.TestCase):
 
     def record(self):
         job = self.post("/api/app/v1/record", {"request_id": uuid.uuid4().hex})
-        wait_for(lambda: bound(self.udp_port))
+        wait_for(lambda: self.status()["listening"])
+        self.assertTrue(bound(self.udp_port))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             for packet in (make_packet(2), make_packet(6), b""):
                 udp.sendto(packet, ("127.0.0.1", self.udp_port))
