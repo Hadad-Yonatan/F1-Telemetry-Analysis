@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from f1_telemetry.probe import (
     ProbeStats,
+    UdpBindError,
     bind_udp_socket,
     connection_ready,
     main,
@@ -237,7 +238,7 @@ class ConnectionTestTests(unittest.TestCase):
 
         udp_socket = FailingSocket()
         with patch("f1_telemetry.probe.socket.socket", return_value=udp_socket):
-            with self.assertRaisesRegex(SystemExit, "Close other telemetry receivers"):
+            with self.assertRaisesRegex(UdpBindError, "Close other telemetry receivers"):
                 bind_udp_socket("0.0.0.0", 20777)
         self.assertTrue(udp_socket.closed)
 
