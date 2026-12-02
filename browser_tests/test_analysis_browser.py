@@ -121,7 +121,7 @@ class AnalysisBrowserTests(unittest.TestCase):
         self.screenshot(page, "ready")
         self.assert_clean(page)
         page.locator("#inventory-message").get_by_role("link", name="Open analysis").click()
-        expect(page).to_have_url(re.compile(r"/sessions/[0-9a-f]{64}$"))
+        expect(page).to_have_url(re.compile(r"/workspace/[0-9a-f]{64}$"))
         expect(page.locator("h1")).to_be_visible()
         self.assert_clean(page)
 

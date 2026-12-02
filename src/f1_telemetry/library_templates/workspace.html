@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% set name = (capture.display_name or capture.basename) if capture else session.capture_basename %}
+{% set track = session.track_name or ('Track ' ~ session.track_id) %}
+{% block title %}{{ name }} · Telemetry workspace · F1 25 Telemetry{% endblock %}
+{% block content %}
+<div class="page-head workspace-head">
+  <p class="crumbs"><a href="{{ url_for('sessions') }}">Sessions</a></p>
+  <h1 id="workspace-title">{{ name }}</h1>
+  {%- set numbers = laps|map(attribute='number')|list %}
+  <p class="lede" id="workspace-identity">{{ track }} ·
+    {%- if reference is none %} no comparison laps.
+    {%- elif numbers|length == 1 %} reference lap {{ reference }} against lap {{ numbers[0] }}.
+    {%- else %} reference lap {{ reference }} against laps {{ numbers[:-1]|join(', ') }} and {{ numbers[-1] }}.
+    {%- endif %}</p>
+</div>
+{#- App controls stay outside the report frame: the report cannot reach them. #}
+<nav class="workspace-controls" aria-label="Workspace">
+  <a class="btn" href="{{ url_for('session_page', bundle_id=session.bundle_id) }}">Back to session</a>
+  {%- if change_url %}
+  <a class="btn" href="{{ change_url }}">Change laps</a>
+  {%- endif %}
+  <a class="btn btn--primary" href="{{ url_for('artifact', bundle_id=session.bundle_id, name='report.html') }}" download="report.html">Download offline report</a>
+</nav>
+<section class="workspace-facts" id="workspace-facts" aria-labelledby="workspace-laps-caption"
+         data-reference-lap="{{ reference if reference is not none else '' }}"
+         data-comparison-laps="{{ laps|map(attribute='number')|join(',') }}">
+  <div class="scroll"><table class="workspace-laps">
+    <caption id="workspace-laps-caption">Laps in this result</caption>
+    <thead><tr><th scope="col">Lap</th><th scope="col" class="num">Official time</th><th scope="col" class="num">Official delta</th></tr></thead>
+    <tbody>
+    {%- if reference is not none %}
+      <tr data-lap="{{ reference }}" data-role="reference"><th scope="row">Lap {{ reference }} <span class="workspace-laps__role">Reference</span></th>
+        <td class="num mono">{{ reference_time or 'Unavailable' }}</td><td class="num mono">—</td></tr>
+    {%- endif %}
+    {%- for lap in laps %}
+      <tr data-lap="{{ lap.number }}" data-role="comparison"><th scope="row">Lap {{ lap.number }} <span class="workspace-laps__role">Compared</span></th>
+        <td class="num mono">{{ lap.time or 'Unavailable' }}</td><td class="num mono" data-delta>{{ lap.delta }}</td></tr>
+    {%- endfor %}
+    </tbody>
+  </table></div>
+  <ul class="workspace-notes" aria-label="Data availability">
+    {%- if motion is none %}
+    <li id="workspace-motion">No motion data in this result: there is no track map, and positions are lap distance in metres.</li>
+    {%- else %}
+    {%- if motion.transform is none %}
+    <li id="workspace-motion">Track map unavailable: no usable reference timing-line anchor, so positions are lap distance in metres.</li>
+    {%- else %}
+    <li id="workspace-motion">Track map available, synchronized with the charts.</li>
+    {%- endif %}
+    {%- if motion.status != 'available' %}
+    <li id="workspace-motion-samples">No shared valid motion samples: driving dynamics can’t be compared on the map.</li>
+    {%- endif %}
+    {%- endif %}
+    {%- if not corners %}
+    <li id="workspace-corners">No corner calibration for this track layout: loss regions are labelled by distance in metres.</li>
+    {%- endif %}
+    {%- if not change_url %}
+    <li>This result is not linked to a verified recording in this app, so its laps can’t be changed here.</li>
+    {%- endif %}
+  </ul>
+</section>
+<iframe class="report-frame workspace-frame" id="workspace-frame" title="Driver analysis report" sandbox="allow-scripts allow-downloads"
+        src="{{ url_for('artifact', bundle_id=session.bundle_id, name='report.html', embed=1) }}"></iframe>
+<p class="fine workspace-hint">The report runs isolated from the app. Use Tab to move into it; arrow keys move the synchronized cursor on the charts and track map, and Escape resets the zoom.</p>
+{% endblock %}

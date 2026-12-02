@@ -102,7 +102,7 @@
     if (item.results.length) {
       const links = el("ul", {className: "result-links"});
       item.results.forEach((result, index) => links.append(el("li", {},
-        el("a", {href: `/sessions/${encodeURIComponent(result.bundle_id)}`,
+        el("a", {href: `/workspace/${encodeURIComponent(result.bundle_id)}`,
           text: item.results.length === 1 ? "Open analysis" : `Analysis ${index + 1}`,
           title: `Algorithm ${result.algorithm_version}`}))));
       cell.append(links);
@@ -254,7 +254,7 @@
   function announce(done) {
     message.replaceChildren(done.message || "");
     if (done.kind === "analyze" && done.state === "ready" && done.bundle_id) {
-      message.append(" ", el("a", {href: `/sessions/${encodeURIComponent(done.bundle_id)}`, text: "Open analysis"}));
+      message.append(" ", el("a", {href: `/workspace/${encodeURIComponent(done.bundle_id)}`, text: "Open analysis"}));
       // The analysed-sessions list below is a page-load snapshot: say so rather than show a stale count.
       const heading = document.getElementById("analysed-heading");
       if (heading && !document.getElementById("analysed-stale")) {

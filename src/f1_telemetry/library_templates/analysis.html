@@ -8,10 +8,9 @@
 <section class="panel" aria-labelledby="later-heading">
   <div class="panel__head">
     <h2 id="later-heading">Analysing from the browser</h2>
-    <span class="tag tag--later">Workspace later</span>
   </div>
-  <p>Start an analysis from <a href="{{ url_for('sessions') }}">Sessions</a>: verify a Time Trial recording, then choose Analyse. The fastest valid lap is the reference and every other valid lap is compared with it. After that first analysis you can choose any valid lap as the reference and which laps to compare: open the recording below. The synchronized telemetry workspace is not available here yet. Nothing on this page runs an analysis.</p>
-  <p>Analysed sessions open from Sessions, with their laps, comparisons, loss regions, corners and the full interactive report.</p>
+  <p>Start an analysis from <a href="{{ url_for('sessions') }}">Sessions</a>: verify a Time Trial recording, then choose Analyse. The fastest valid lap is the reference and every other valid lap is compared with it. After that first analysis you can choose any valid lap as the reference and which laps to compare: open the recording below. Nothing on this page runs an analysis.</p>
+  <p>Each result opens in the telemetry workspace: the full interactive report with synchronized charts, track map and loss regions, with links back to the session, to change laps and to download the offline report.</p>
   <a class="btn btn--primary" href="{{ url_for('sessions') }}">Open Sessions</a>
 </section>
 <section class="panel lap-picker" id="lap-picker" data-state="loading" aria-labelledby="lap-picker-heading">

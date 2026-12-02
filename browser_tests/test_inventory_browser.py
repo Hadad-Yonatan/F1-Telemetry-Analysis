@@ -1,6 +1,7 @@
 """Real Chromium checks of the Sessions recording inventory against the production app."""
 
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -192,11 +193,11 @@ class InventoryBrowserTests(unittest.TestCase):
         page.get_by_label("Show", exact=True).select_option("active")
         expect(page.locator("#inventory-list tbody tr")).to_have_count(3)
 
-        # Persisted organization survives a reload; the result link opens the library session.
+        # Persisted organization survives a reload; the result link opens the telemetry workspace.
         page.reload()
         expect(self.row(page, "trial.f1cap").locator(".name-cell__title")).to_have_text(LONG_NAME.strip())
         self.row(page, "analysed.f1cap").get_by_role("link", name="Open analysis").click()
-        expect(page).to_have_url(f"{self.base}/sessions/" + page.url.rsplit("/", 1)[-1])
+        expect(page).to_have_url(re.compile(re.escape(self.base) + r"/workspace/[0-9a-f]{64}$"))
         expect(page.get_by_role("heading", level=1)).to_be_visible()
         self.assertEqual(self.errors, [])
         self.assertEqual(self.external, [])

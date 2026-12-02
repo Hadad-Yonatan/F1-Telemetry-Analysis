@@ -199,7 +199,7 @@ class LapSelectionBrowserTests(unittest.TestCase):
         }""", [self.capture_id, page.locator('meta[name="csrf-token"]').get_attribute("content")])
         self.assertEqual(self.analyze_jobs(), jobs + 1)
         page.locator("#lap-run").click()
-        expect(page).to_have_url(f"{self.base}/sessions/{bundle_id}")
+        expect(page).to_have_url(f"{self.base}/workspace/{bundle_id}")
         self.assert_clean()
 
     def test_back_and_refresh_restore_the_selection_without_running_anything(self):
