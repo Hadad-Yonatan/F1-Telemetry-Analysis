@@ -372,7 +372,7 @@ class RecordingRuntime:
                            state="waiting", message="Waiting for F1 25 Lap Data and Car Telemetry.",
                            udp_port=self.udp_port, created=time.time(), elapsed_seconds=0,
                            records_written=0, packets_received=0, payload_bytes=0,
-                           receiving_stale=True)
+                           receiving_stale=True, listening=False)
                 with closing(self._connect()) as db, db:
                     if capture_id:
                         db.execute("INSERT INTO captures (id, basename, state, first_seen) VALUES (?, ?, ?, ?)",
@@ -432,8 +432,13 @@ class RecordingRuntime:
             if job["state"] == "recording":
                 job["message"] = "Recording. You can stop safely even when telemetry is silent."
 
+    def _set_listening(self, job, listening):
+        # True only while this operation's UDP socket is bound.
+        with self._mutex:
+            job["listening"] = listening
+
     def _finish(self, job, state, message):
-        final = {**job, "state": state, "message": message,
+        final = {**job, "state": state, "message": message, "listening": False,
                  "elapsed_seconds": round(time.monotonic() - self._started, 1)}
         try:
             with closing(self._connect()) as db, db:
@@ -448,6 +453,8 @@ class RecordingRuntime:
             self._check_directories()
             if job["kind"] == "record":
                 def progress(snapshot):
+                    # record_capture reports only while bound, except its final "saved".
+                    self._set_listening(job, snapshot.state != "saved")
                     self._progress(job, snapshot.stats, state=snapshot.state, records=snapshot.records_written)
                 result = record_capture(self.captures / job["filename"], stop_event=stop,
                                         on_status=progress, port=job["udp_port"],
@@ -458,8 +465,10 @@ class RecordingRuntime:
                            "buffer_full": "Too much data arrived before connection verification. No capture was created."}[state]
             else:
                 with bind_udp_socket("0.0.0.0", job["udp_port"]) as udp:
+                    self._set_listening(job, True)
                     result = check_connection(udp, timeout=self.connection_timeout, stop_event=stop,
                                               on_progress=lambda stats, remaining: self._progress(job, stats))
+                self._set_listening(job, False)
                 self._progress(job, result.stats)
                 state = "completed" if result.connected else "cancelled" if result.status == "interrupted" else result.status
                 message = {"completed": "Connection check passed. No recording was created. This is the last check result, not a live connection monitor.",

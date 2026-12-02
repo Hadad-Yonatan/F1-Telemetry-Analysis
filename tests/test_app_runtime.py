@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
+from f1_telemetry import app_runtime
 from f1_telemetry.app_runtime import AppError, FileLease, RecordingRuntime, TERMINAL
 from f1_telemetry.capture_format import iter_capture
 from f1_telemetry.capture_format import CaptureWriter
@@ -34,6 +35,11 @@ def wait_for(predicate, timeout=4):
 
 
 def bound(port):
+    """Report whether ``port`` is taken by binding it ourselves.
+
+    This briefly owns the port, so never poll it while a runtime may be about to
+    bind: wait for the runtime's ``listening`` signal first.
+    """
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         try:
             udp.bind(("127.0.0.1", port))
@@ -53,7 +59,8 @@ class RecordingRuntimeTests(unittest.TestCase):
 
     def start_recording(self):
         job = self.runtime.start("record", uuid.uuid4().hex)
-        wait_for(lambda: bound(self.port))
+        wait_for(lambda: self.runtime.status()["listening"])
+        self.assertTrue(bound(self.port))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             for payload in (make_packet(2), make_packet(6), b""):
                 udp.sendto(payload, ("127.0.0.1", self.port))
@@ -83,7 +90,8 @@ class RecordingRuntimeTests(unittest.TestCase):
 
     def test_probe_creates_no_capture_and_reports_last_check_not_live_status(self):
         self.runtime.start("probe", uuid.uuid4().hex)
-        wait_for(lambda: bound(self.port))
+        wait_for(lambda: self.runtime.status()["listening"])
+        self.assertTrue(bound(self.port))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             for payload in (make_packet(2), make_packet(6)):
                 udp.sendto(payload, ("127.0.0.1", self.port))
@@ -91,6 +99,23 @@ class RecordingRuntimeTests(unittest.TestCase):
         self.assertEqual(result["state"], "completed")
         self.assertIn("last check", result["message"])
         self.assertEqual(list(self.runtime.captures.iterdir()), [])
+
+    def test_listening_is_reported_only_while_the_udp_socket_is_bound(self):
+        for kind in ("probe", "record"):
+            with self.subTest(kind=kind):
+                seen = []
+                def observed(host, port, real=app_runtime.bind_udp_socket):
+                    seen.append(self.runtime.status()["listening"])
+                    return real(host, port)
+                with patch("f1_telemetry.app_runtime.bind_udp_socket", observed), \
+                        patch("f1_telemetry.capture.bind_udp_socket", observed):
+                    job = self.runtime.start(kind, uuid.uuid4().hex)
+                    wait_for(lambda: self.runtime.status()["listening"])
+                self.assertEqual(seen, [False])
+                self.assertTrue(bound(self.port))
+                self.runtime.stop(job["id"])
+                self.assertFalse(self.finished()["listening"])
+                self.assertFalse(bound(self.port))
 
     def test_request_retries_and_conflicts_create_one_job(self):
         request_id = uuid.uuid4().hex
@@ -196,7 +221,9 @@ class RecordingRuntimeTests(unittest.TestCase):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as owner:
             owner.bind(("127.0.0.1", self.port))
             self.runtime.start("record", uuid.uuid4().hex)
-            self.assertEqual(self.finished()["state"], "error")
+            result = self.finished()
+            self.assertEqual(result["state"], "error")
+            self.assertFalse(result["listening"])
         self.runtime.connection_timeout = 0.1
         self.runtime.start("record", uuid.uuid4().hex)
         self.assertEqual(self.finished()["state"], "timed_out")

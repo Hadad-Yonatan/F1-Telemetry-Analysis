@@ -106,7 +106,7 @@ class PortSettingTests(unittest.TestCase):
         first, second = free_port(), free_port()
         runtime = self.open(udp_port=first, connection_timeout=5)
         job = runtime.start("probe", uuid.uuid4().hex)
-        wait_for(lambda: bound(first))
+        wait_for(lambda: runtime.status(job["id"])["listening"])
         runtime.set_udp_port(second)
         self.assertEqual(runtime.status(job["id"])["udp_port"], first)
         self.assertTrue(bound(first))
@@ -116,7 +116,8 @@ class PortSettingTests(unittest.TestCase):
         self.assertEqual(runtime.status(job["id"])["udp_port"], first)
         following = runtime.start("probe", uuid.uuid4().hex)
         self.assertEqual(following["udp_port"], second)
-        wait_for(lambda: bound(second))
+        wait_for(lambda: runtime.status(following["id"])["listening"])
+        self.assertTrue(bound(second))
         runtime.stop(following["id"])
         wait_for(lambda: runtime.status(following["id"])["state"] in TERMINAL)
 

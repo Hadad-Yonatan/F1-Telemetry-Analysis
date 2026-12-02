@@ -56,7 +56,8 @@ class AppBrowserTests(unittest.TestCase):
         page.on("request", lambda request: self.external.append(request.url) if not request.url.startswith(self.base + "/") else None)
 
     def send(self, packets):
-        wait_for(lambda: bound(self.udp_port))
+        wait_for(lambda: self.runtime.status()["listening"])
+        self.assertTrue(bound(self.udp_port))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
             for packet in packets:
                 udp.sendto(packet, ("127.0.0.1", self.udp_port))
