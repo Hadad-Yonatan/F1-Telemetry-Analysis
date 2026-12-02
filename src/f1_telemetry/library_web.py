@@ -128,7 +128,7 @@ def _artifact_bytes(entry: ArtifactEntry, name: str) -> bytes:
     return raw
 
 
-def create_app(database: str | Path) -> Flask:
+def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
     service = LibraryService(Path(database).absolute())
     app = Flask(__name__, template_folder="library_templates", static_folder="library_assets")
     app.jinja_env.filters["capture_date"] = _capture_date
@@ -174,7 +174,7 @@ def create_app(database: str | Path) -> Flask:
             return jsonify(schema_version=1, error={"status": 503, "message": "Library index unavailable."}), 503
         return render_template("error.html", error={"code": 503, "description": "Library index unavailable. Initialize or verify the index."}), 503
 
-    @app.get("/")
+    @app.get(sessions_path)
     def sessions():
         filters, page, values = _filters()
         result = service.list_sessions(filters, page)

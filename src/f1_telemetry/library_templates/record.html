@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Record · F1 telemetry{% endblock %}
+{% block content %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<h1>Record Time Trial telemetry</h1>
+<p>Turn on UDP Telemetry in F1 25, set the UDP IP Address to this Mac, and use port {{ udp_port }}. Drive onto the track before checking.</p>
+<p><a href="{{ url_for('sessions') }}">Browse analysed sessions</a></p>
+<div class="actions">
+  <button id="probe" type="button" disabled>Check connection</button>
+  <button id="record" type="button" disabled>Start recording</button>
+  <button id="stop" type="button" disabled>Stop</button>
+</div>
+<section aria-labelledby="operation-heading">
+  <h2 id="operation-heading">Recording status</h2>
+  <p id="state" role="status" aria-live="polite">Loading status…</p>
+  <p id="message">Recording continues if you refresh or close this page. Use Stop to finish safely.</p>
+  <p id="traffic"></p>
+  <dl class="facts" id="counts" hidden>
+    <div><dt>Elapsed</dt><dd id="elapsed"></dd></div>
+    <div><dt>Received packets</dt><dd id="packets"></dd></div>
+    <div><dt>Recorded packets</dt><dd id="records"></dd></div>
+    <div><dt>Payload bytes</dt><dd id="bytes"></dd></div>
+    <div><dt>Saved file</dt><dd id="filename"></dd></div>
+  </dl>
+</section>
+<p id="request-error" role="alert"></p>
+<noscript>Enable JavaScript to control recording. Saved reports can still be browsed.</noscript>
+<script src="{{ url_for('static', filename='record.js') }}" defer></script>
+{% endblock %}

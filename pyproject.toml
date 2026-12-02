@@ -28,6 +28,7 @@ f1-telemetry-plot = "f1_telemetry.plot:main"
 f1-telemetry-validate = "f1_telemetry.validation:main"
 f1-telemetry-library = "f1_telemetry.library:main"
 f1-telemetry-experiment = "f1_telemetry.experiment:main"
+f1-telemetry-app = "f1_telemetry.local_app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -41,4 +42,5 @@ f1_telemetry = [
     "html_assets/*.woff2",
     "library_templates/*.html",
     "library_assets/*.css",
+    "library_assets/*.js",
 ]
