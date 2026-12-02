@@ -1,0 +1,8 @@
+{#- Compact channel legend: the same names and colours as the Analysis page and the report.
+    Include with `channels` set to a sequence of "reference", "comparison" and "delta". #}
+{%- set channel_names = {"reference": "Reference lap", "comparison": "Comparison lap", "delta": "Delta"} %}
+<ul class="channel-key channel-key--inline" aria-label="Channel colours">
+{%- for name in channels %}
+  <li class="channel channel--{{ name }}"><span class="swatch" aria-hidden="true"></span><span>{{ channel_names[name] }}</span></li>
+{%- endfor %}
+</ul>

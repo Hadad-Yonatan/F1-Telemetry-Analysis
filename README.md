@@ -165,6 +165,20 @@ declared setup changes across eligible laps from verified Time Trial bundles.
 
 ## Record from the local browser app
 
+On a Mac with a set-up developer checkout, double-click
+**Start F1 Telemetry.command** in the repository root: it starts the app (or
+reuses the one already running) and opens the browser. **Stop F1
+Telemetry.command** quits it. Set the checkout up once first; the launcher never
+installs anything:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[library]'
+```
+
+See [the launcher notes](docs/launcher-v1.md) for port conflicts, logs and
+stopping. From Terminal, the app also runs directly:
+
 ```bash
 python -m pip install '.[library]'
 f1-telemetry-app

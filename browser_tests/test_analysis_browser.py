@@ -117,7 +117,10 @@ class AnalysisBrowserTests(unittest.TestCase):
         expect(panel).to_be_hidden()
         expect(row).to_contain_text("Open analysis")
         expect(row.get_by_role("button", name=f"Analyse {name}")).to_have_count(0)
-        expect(page.locator("#analysed-stale")).to_contain_text("A new analysis is ready.")
+        # The analysed-sessions list refreshes in place: the new result is listed, nothing reads as stale.
+        bundle_id = page.locator("#inventory-message").get_by_role("link", name="Open analysis").get_attribute("href").rsplit("/", 1)[1]
+        expect(page.locator(f'#analysed-results a[href="/sessions/{bundle_id}"]')).to_have_count(1)
+        expect(page.locator("#analysed-stale")).to_have_count(0)
         self.screenshot(page, "ready")
         self.assert_clean(page)
         page.locator("#inventory-message").get_by_role("link", name="Open analysis").click()

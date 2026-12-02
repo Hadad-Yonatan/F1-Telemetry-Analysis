@@ -377,7 +377,7 @@ tbody th { overflow-wrap: break-word; min-width: 10rem; }
   .lap-table__pick { width: auto; }
   .lap-choice .actions .btn { flex: 1 1 auto; }
 }
-.result-links__choose { display: inline-block; margin-top: .25rem; font-size: .875rem; }
+.result-links__choose { display: inline-block; margin-top: .25rem; }
 
 /* Task 7: synchronized telemetry workspace. App controls and canonical lap values sit
    outside the sandboxed report frame; the report scrolls inside its own frame. */
@@ -448,4 +448,22 @@ tbody th { overflow-wrap: break-word; min-width: 10rem; }
   .stack-table td::before { content: attr(data-label); flex: none; color: var(--ink-2); font-family: var(--font-body); text-align: left; }
   .stack-table .findings-missing { white-space: normal; }
   .stack-table caption { display: block; width: 100%; text-align: left; }
+}
+
+/* ---- Task 10: final UI states. Compact channel legend (Choose laps, Workspace), stacked
+   Sessions tables on narrow screens, and busy lists. Tokens and type follow DESIGN.md. ---- */
+/* Channel legends align with the text around them, never indented like prose lists. */
+.page > ul.channel-key, .page > section > ul.channel-key, .page ul.channel-key { padding-left: 0; }
+.channel-key--inline { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; margin: .75rem 0; }
+.channel-key--inline .channel { grid-template-columns: 1.75rem auto; gap: .5rem; padding: 0; border: 0;
+  font: 600 1rem/1.2 var(--font-board); letter-spacing: .01em; }
+[aria-busy="true"] { cursor: progress; }
+#analysed-results[aria-busy="true"] { opacity: .6; transition: opacity .2s var(--ease); }
+@media (max-width: 640px) {
+  .inventory-table, .sessions-table { min-width: 0; }
+  .inventory-table .name-cell, .inventory-table .row-actions, .inventory-table .state-cell { min-width: 0; max-width: none; }
+  .inventory-table td { flex-wrap: wrap; justify-content: flex-start; text-align: left; gap: .25rem .5rem; }
+  .inventory-table td::before { width: 6rem; }
+  .inventory-table tbody th[scope="row"] { padding-top: .5rem; }
+  .inventory-table .row-actions .btn { margin: 0; }
 }

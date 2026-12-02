@@ -102,6 +102,20 @@ clock time. Modes as words (`Time Trial`). Unknown values read `Unavailable` or
   Recording) and analysis words (Unanalysed, Analysis ready, Analysis failed).
   A running verification shows an attention-framed panel with a `Verify` plate,
   stage, elapsed time, record/byte counts (no percentage) and Cancel.
+- The Sessions operation panel names the running operation in its own words:
+  `Verify`, `Analyse` or `Index` plate ("Rebuilding the session index"), with
+  stage, elapsed time and that operation's own counts; an unknown operation reads
+  `Busy` with no Cancel. The Analysed sessions list refreshes in place when a
+  result or rebuild finishes and is `aria-busy` while it does.
+- Channel legends: the Analysis page carries the full key; Choose laps and the
+  Workspace carry a compact inline key (swatch + `Reference lap`, `Comparison
+  lap`, `Delta`) from one shared template. Names never change between pages.
+- Below 640px the Sessions tables (Recordings and Analysed sessions) stack one
+  block per row; each value keeps its column name, as the workspace tables do.
+- Loading states say what is loading in words (`Loading recordings…`), error
+  states say what failed and offer Try again or a reload link, disabled controls
+  stay visible at reduced opacity with `not-allowed`, and every focusable element
+  shows the 2px attention focus ring on keyboard focus.
 - Placeholders for later features state plainly what is not available and link
   only to working features. No disabled fake controls.
 
@@ -110,6 +124,12 @@ clock time. Modes as words (`Time Trial`). Unknown values read `Unavailable` or
 One authored motion: the recording dot pulses (1.6s). State frames and nav
 underline ease over 200–300ms. `prefers-reduced-motion: reduce` removes all
 animation and transitions.
+
+## Launch
+
+The app opens from **Start F1 Telemetry.command** (see `docs/launcher-v1.md`);
+it has no splash or launch screen of its own. Quitting is a launcher action, not
+an app button, so an accidental click can never end a session.
 
 ## Security constraints the design must keep
 
