@@ -1,5 +1,5 @@
 "use strict";
-// Sessions page recording inventory: list, filter, rename, archive and background verification.
+// Sessions page recording inventory: list, filter, rename, archive, background verification and analysis.
 (() => {
   const root = document.getElementById("inventory");
   const tokenMeta = document.querySelector('meta[name="csrf-token"]');
@@ -15,8 +15,11 @@
   const grouped = new Intl.NumberFormat("en-US");
   const integrityLabels = {unverified: "Unverified", verifying: "Verifying", verified: "Verified",
     invalid: "Invalid", interrupted: "Interrupted", recording: "Recording"};
-  const analysisLabels = {ready: "Analysis ready", unanalysed: "Unanalysed", failed: "Analysis failed"};
-  let items = [], job = null, pollTimer = null, editing = null, loaded = false;
+  const analysisLabels = {ready: "Analysis ready", unanalysed: "Unanalysed", failed: "Analysis failed",
+    analysing: "Analysing", no_laps: "No comparable laps", interrupted: "Analysis interrupted",
+    unsupported: "Not analysable"};
+  const analysisNotes = {no_laps: "Needs two valid laps", interrupted: "The app stopped during analysis"};
+  let items = [], job = null, pollTimer = null, editing = null, loaded = false, recovering = false, recoveryTimer = null;
 
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
@@ -104,7 +107,10 @@
           title: `Algorithm ${result.algorithm_version}`}))));
       cell.append(links);
     } else if (item.analysis) {
+      cell.className = "state-cell";
       cell.append(el("span", {className: "state-tag", "data-state": item.analysis, text: analysisLabels[item.analysis]}));
+      const note = item.analysis_note || analysisNotes[item.analysis];
+      if (note) cell.append(el("span", {className: "state-cell__note", text: note}));
     } else {
       const text = {verified: "Library unavailable", invalid: "Not analysable", recording: "Still recording"}[item.integrity] || "Verify first";
       cell.append(el("span", {className: "unknown", text, title: "Analysis results are matched by the verified file digest."}));
@@ -136,8 +142,14 @@
   }
 
   function actionsCell(item) {
-    const busy = Boolean(job);
+    const busy = Boolean(job) || recovering;
     const cell = el("td", {className: "row-actions"});
+    if (item.can_analyse) {
+      const again = item.analysis === "failed" || item.analysis === "interrupted";
+      cell.append(el("button", {className: "btn btn--primary btn--small", type: "button", disabled: busy, "data-action": "analyse",
+        "aria-label": `${again ? "Analyse again" : "Analyse"} ${title(item)}`, text: again ? "Analyse again" : "Analyse",
+        onclick: () => analyse(item)}));
+    }
     if (item.can_verify) {
       cell.append(el("button", {className: "btn btn--secondary btn--small", type: "button", disabled: busy, "data-action": "verify",
         "aria-label": `${item.integrity === "unverified" || item.integrity === "interrupted" ? "Verify" : "Verify again"} ${title(item)}`,
@@ -164,8 +176,11 @@
   function render() {
     if (!loaded) return;
     // The running operation is authoritative between listings.
-    const view = items.map((item) => job && job.capture_id === item.id && item.integrity !== "verifying"
-      ? {...item, integrity: "verifying", can_verify: false} : item);
+    const view = items.map((item) => {
+      if (!job || job.capture_id !== item.id) return item;
+      if (job.kind === "analyze") return {...item, analysis: "analysing", analysis_note: null, can_analyse: false, can_verify: false};
+      return item.integrity === "verifying" ? item : {...item, integrity: "verifying", can_verify: false, can_analyse: false};
+    });
     const visible = view.filter(matches);
     const archivedCount = items.filter((item) => item.archived).length;
     const count = (n, word) => `${grouped.format(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -203,16 +218,46 @@
   }
 
   function renderJob() {
-    const panel = get("inventory-job");
-    panel.hidden = !job;
-    if (!job) return;
+    const panel = get("inventory-job"), cancel = get("inventory-cancel");
+    panel.hidden = !job && !recovering;
+    panel.dataset.kind = job ? job.kind : "recovering";
+    if (!job) {
+      if (!recovering) return;
+      get("inventory-job-plate").textContent = "Recovering";
+      get("inventory-job-title").textContent = "Recovering after a restart";
+      get("inventory-job-meta").textContent = "Waiting for the previous analysis to stop. Nothing new can start until it has.";
+      cancel.hidden = true;
+      return;
+    }
     const item = items.find((entry) => entry.id === job.capture_id);
-    get("inventory-job-title").textContent = `${job.state === "stopping" ? "Cancelling" : "Verifying"} ${item ? title(item) : job.basename}`;
+    const analysing = job.kind === "analyze";
+    const verb = job.state === "stopping" ? "Cancelling" : job.state === "finishing" ? "Finishing"
+      : analysing ? "Analysing" : "Verifying";
+    get("inventory-job-plate").textContent = analysing ? "Analyse" : "Verify";
+    get("inventory-job-title").textContent = `${verb} ${item ? title(item) : job.basename}`;
+    // Truthful stage and elapsed time only: the engine reports no percentage.
     const parts = [job.stage || "Working", status ? status.format.duration(job.elapsed_seconds) : ""];
-    parts.push(`${grouped.format(job.records_read || 0)} records`);
-    if (typeof job.source_size_bytes === "number") parts.push(`${bytes(job.bytes_read || 0)} of ${bytes(job.source_size_bytes)} read`);
+    if (!analysing) {
+      parts.push(`${grouped.format(job.records_read || 0)} records`);
+      if (typeof job.source_size_bytes === "number") parts.push(`${bytes(job.bytes_read || 0)} of ${bytes(job.source_size_bytes)} read`);
+    }
     get("inventory-job-meta").textContent = parts.filter(Boolean).join(" · ");
-    get("inventory-cancel").disabled = job.state === "stopping";
+    cancel.hidden = false;
+    cancel.textContent = job.state === "finishing" ? "Finishing…" : analysing ? "Cancel analysis" : "Cancel verification";
+    cancel.disabled = job.state === "stopping" || job.state === "finishing";
+  }
+
+  function announce(done) {
+    message.replaceChildren(done.message || "");
+    if (done.kind === "analyze" && done.state === "ready" && done.bundle_id) {
+      message.append(" ", el("a", {href: `/sessions/${encodeURIComponent(done.bundle_id)}`, text: "Open analysis"}));
+      // The analysed-sessions list below is a page-load snapshot: say so rather than show a stale count.
+      const heading = document.getElementById("analysed-heading");
+      if (heading && !document.getElementById("analysed-stale")) {
+        heading.after(el("p", {className: "notice", id: "analysed-stale"}, "A new analysis is ready. ",
+          el("a", {href: "/sessions", text: "Reload this list"})));
+      }
+    }
   }
 
   function schedulePoll() {
@@ -225,14 +270,14 @@
       const data = await request("GET", `/api/app/v1/jobs/${job.id}`);
       job = data.job;
       if (terminal.has(job.state)) {
-        message.textContent = job.message;
+        announce(job);
         job = null;
         await load();
       }
       renderJob();
       render();
     } catch (error) {
-      errorLine.textContent = `${error.message} Verification keeps running; status will update when the app answers.`;
+      errorLine.textContent = `${error.message} The operation keeps running; status will update when the app answers.`;
     }
     schedulePoll();
   }
@@ -242,6 +287,10 @@
       const data = await request("GET", "/api/app/v1/captures");
       items = data.captures;
       if (data.job && !job) { job = data.job; schedulePoll(); }
+      recovering = Boolean(data.recovering);
+      clearTimeout(recoveryTimer);
+      // A replacement app stays Recovering until the previous worker has stopped.
+      if (recovering) recoveryTimer = setTimeout(load, 1000);
       loaded = true;
       errorLine.textContent = "";
       updateTracks();
@@ -274,14 +323,17 @@
     }
   }
 
-  async function verify(item) {
+  const verify = (item) => begin(item, "verify");
+  const analyse = (item) => begin(item, "analyze");
+
+  async function begin(item, action) {
     errorLine.textContent = "";
     message.textContent = "";
     try {
-      const data = await request("POST", `/api/app/v1/captures/${item.id}/verify`,
+      const data = await request("POST", `/api/app/v1/captures/${item.id}/${action}`,
         {request_id: crypto.randomUUID().replaceAll("-", "")});
       job = terminal.has(data.job.state) ? null : data.job;
-      if (!job) message.textContent = data.job.message;
+      if (!job) announce(data.job);
       renderJob();
       render();
       if (job) { get("inventory-cancel").focus(); schedulePoll(); } else await load();
@@ -296,7 +348,7 @@
     try {
       const data = await request("POST", `/api/app/v1/jobs/${job.id}/stop`, {});
       job = data.job;
-      if (terminal.has(job.state)) { message.textContent = job.message; job = null; await load(); }
+      if (terminal.has(job.state)) { announce(job); job = null; await load(); }
       renderJob();
       render();
       schedulePoll();

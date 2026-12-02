@@ -34,11 +34,11 @@ status endpoint cannot be reached, the board says so instead of claiming that a
 recording stopped.
 
 Analysis and Settings are deliberately read-only in this version. Analysis
-explains which features arrive later and links to already analysed sessions.
+explains how to start an analysis from Sessions and which features arrive later.
 Settings shows the UDP port and storage folders the app was started with, and
 links to the experimental Setup experiments pages, which are outside the
-primary Time Trial navigation. Browser analysis, session organisation and
-editable settings are later tasks.
+primary Time Trial navigation. Choosing laps/reference and editable settings
+are later tasks.
 
 The visual system is documented in `DESIGN.md`. Fonts are bundled for offline
 use: Atkinson Hyperlegible (Braille Institute) and Barlow Condensed (The Barlow
@@ -95,11 +95,14 @@ Responses are schema 1 envelopes with `data` or `error`.
   lowercase hexadecimal `request_id`, plus Origin and X-CSRF-Token headers.
 - `POST /api/app/v1/jobs/<id>/stop`: empty JSON object and the same authority.
 - `GET /api/app/v1/captures`: cheap enumeration of the managed capture folder
-  merged with the registry, plus the running verification, if any.
+  merged with the registry, plus the running verification or analysis, if any,
+  and whether the app is still recovering after a restart.
 - `POST /api/app/v1/captures/<id>/name`: `{"display_name": text|null}`.
 - `POST /api/app/v1/captures/<id>/archive`: `{"archived": true|false}`.
 - `POST /api/app/v1/captures/<id>/verify`: `{"request_id": ...}`; cancel with
   the jobs stop endpoint.
+- `POST /api/app/v1/captures/<id>/analyze`: `{"request_id": ...}`; cancel with
+  the jobs stop endpoint, which answers 409 once the job is finishing.
 
 No percentage is invented; stages, packet/byte counts and elapsed time are
 reported. Success of the underlying recording service is not exposed as Saved
@@ -130,11 +133,54 @@ Analysis results are linked when a library bundle's capture SHA-256 equals the
 verified file digest. Verification jobs are not shown on the recording status
 board, which remains about recording and connection checks.
 
+## Browser analysis
+
+A verified, unchanged, single-session Time Trial recording with no library
+result shows Analyse. Unverified recordings say Verify first; other session
+modes or missing session data are Not analysable with the reason; multi-session
+and other invalid recordings stay Invalid. The analysis is exactly the engine's
+default for Time Trial: fastest valid lap as reference against every other valid
+lap, motion `auto`, the bundled corner catalog and the strict `time-trial`
+session policy. Its bundle bytes equal `write_analysis_bundle(analyze_capture(path,
+motion="auto", session_policy="time-trial"), ...)` for the same file.
+
+`app_analysis.py` spawns `python -m f1_telemetry.app_analysis` as a child that
+writes only inside `data/app/analysis-jobs/<job-id>/`. The parent passes its held
+operation-lease descriptor (the same open file description); the child confirms
+the descriptor is the lock file and takes the lock non-blocking before any work,
+otherwise it exits. The child also receives the read end of a pipe the parent
+never writes: EOF (parent exit or cancel) makes it exit at once. One expensive
+job runs at a time (409 otherwise); duplicate request IDs return the same job;
+refresh or tab close never cancels.
+
+Only the parent publishes. After the child exits it verifies the staged bundle
+and the verified capture digest, then `begin_finishing` atomically refuses any
+earlier-accepted cancel and durably records the job as `finishing` with its
+bundle ID. It then renames the bundle to `data/analysis/<bundle-id>` and imports
+it into the library index; the job is `ready` (and `captures.analysis_state`
+`ready`) only after the import. A cancel before `finishing` reaps the child and
+publishes nothing; after it, cancel returns 409 "Finishing" and is never
+reported as cancelled. Other outcomes are `no_laps` (fewer than two comparable
+laps), `failed` (a human message), `cancelled` and `interrupted`; the persisted
+outcome is shown per recording. Status polling shows the stage and elapsed time,
+never a percentage.
+
+On startup the server reconciles analysis jobs once, holding the operation
+lease: a `finishing` job, or one whose library import failed, whose bundle
+verifies under its recorded ID is imported (exactly once) and becomes `ready`;
+any other unfinished analysis becomes `interrupted` and is never rerun. If an
+orphaned child still holds the lease, the new server starts in Recovering: it
+never kills by PID, refuses new operations with 409 and reconciles as soon as
+the child releases the lease. Job-owned staging is removed only after its child
+has exited (or the lease is held again).
+
 ## Verification boundary
 
 Automated proof uses production loopback UDP sockets, actual CLI processes and
 Chromium. It covers no-file connection checks, exact preflight/active payloads,
 empty datagrams, silent stop, two tabs/refresh, stale recovery, duplicate requests,
 lock ownership, graceful shutdown, hard-kill recovery, registry/storage failures,
-request authority and report isolation. It does not validate a real Xbox session.
+request authority and report isolation, plus real parent kill/restart, orphan
+recovery and cancel/publication races for browser analysis. It does not validate
+a real Xbox session.
 Telemetry analysis and capture/schema contracts are unchanged.
