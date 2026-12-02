@@ -333,3 +333,34 @@ tbody th { overflow-wrap: break-word; min-width: 10rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- Task 6: choose laps and reference (Analysis) ---- */
+.crumbs { margin: 0 0 .25rem; font-size: .875rem; }
+.lap-choice__note { color: var(--ink-2); max-width: 60rem; }
+.lap-table th, .lap-table td { vertical-align: middle; }
+.lap-table tbody th[scope="row"] { white-space: nowrap; min-width: 0; }
+.lap-table .state-cell { min-width: 9rem; }
+.lap-table__pick { text-align: center; width: 6.5rem; }
+.lap-table__pick input { width: 1.25rem; height: 1.25rem; min-height: 0; padding: 0; margin: 0; vertical-align: middle;
+  accent-color: var(--reference); cursor: pointer; }
+.lap-table td.lap-table__pick:last-child input { accent-color: var(--comparison); }
+.lap-table__pick input:disabled { cursor: not-allowed; opacity: .45; }
+.lap-table tr[data-role="reference"] th[scope="row"] { box-shadow: inset 3px 0 0 var(--reference); }
+.lap-table tr[data-role="comparison"] th[scope="row"] { box-shadow: inset 3px 0 0 var(--comparison); }
+.lap-table tr[data-eligible="false"] th[scope="row"], .lap-table tr[data-eligible="false"] .num { color: var(--ink-2); }
+.lap-choice__selection { margin: .75rem 0; }
+.lap-choice .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+#lap-error:empty, .lap-choice .inventory__message:empty { display: none; }
+.result-list { list-style: none; margin: 0; padding: 0; }
+.result-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .5rem 0; border-top: 1px solid var(--line); }
+.result-list li[data-current="true"] a { font-weight: 700; }
+.result-list__meta { color: var(--ink-2); font-size: .875rem; }
+@media (max-width: 640px) {
+  .lap-table th, .lap-table td { padding: .55rem .35rem; }
+  .lap-table thead th { font-size: .8125rem; }
+  .lap-table td.mono { font-size: .8125rem; }
+  .lap-table .state-cell { min-width: 0; }
+  .lap-table__pick { width: auto; }
+  .lap-choice .actions .btn { flex: 1 1 auto; }
+}
+.result-links__choose { display: inline-block; margin-top: .25rem; font-size: .875rem; }

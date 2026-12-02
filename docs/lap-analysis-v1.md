@@ -11,6 +11,13 @@ A lap is eligible only when both conditions hold:
 This excludes incomplete laps even when some validity bits are set, and it
 excludes completed laps that the game marks invalid.
 
+The local app shows each lap's eligibility with the engine's reason in plain
+words and lets the user choose any eligible lap as the reference and a
+non-empty set of other eligible laps to compare. The choice only selects the
+`reference_lap` and `comparison_laps` passed to `analyze_capture`; it does not
+change any method in this document, and each choice is a separate immutable
+bundle.
+
 ## Restart reconstruction
 
 In Time Trial, Restart Lap can keep the same lap number and continue increasing

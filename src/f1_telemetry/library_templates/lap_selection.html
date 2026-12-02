@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Choose laps · F1 25 Telemetry{% endblock %}
+{% block content %}
+{%- if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
+<div class="page-head">
+  <p class="crumbs"><a href="{{ url_for('analysis_page') }}">Analysis</a></p>
+  <h1 id="lap-title">Choose laps</h1>
+  <p class="lede">Pick the reference lap and the laps to compare with it. The analysis runs on this Mac from the original recorded packets.</p>
+</div>
+<section class="panel lap-choice" id="lap-choice" data-state="loading" data-capture="{{ capture_id }}" aria-labelledby="lap-choice-heading">
+  <div class="panel__head">
+    <h2 id="lap-choice-heading">Laps</h2>
+    <p class="section-head__meta" id="lap-choice-summary" role="status">Loading…</p>
+  </div>
+  {#- With a recording: every lap with its time and eligibility, as computed by the engine. #}
+  <form id="lap-form" hidden novalidate>
+    <p class="lap-choice__note">The reference is the lap every other lap is compared against. Only valid, complete laps can be chosen; each excluded lap says why. Each choice becomes its own saved result, so earlier results stay as they were.</p>
+    <div class="scroll table-wrap"><table class="data-table lap-table">
+      <caption class="visually-hidden">Laps in this recording</caption>
+      <thead><tr><th scope="col">Lap</th><th scope="col" class="num">Time</th><th scope="col">Eligibility</th><th scope="col" class="lap-table__pick">Reference</th><th scope="col" class="lap-table__pick">Compare</th></tr></thead>
+      <tbody id="lap-rows"></tbody>
+    </table></div>
+    <p class="lap-choice__selection" id="lap-selection" aria-live="polite"></p>
+    <div class="actions">
+      <button class="btn btn--primary" id="lap-run" type="submit">Run analysis</button>
+      <button class="btn btn--quiet" id="lap-default" type="button">Use default laps</button>
+    </div>
+  </form>
+  <div class="job-panel" id="lap-job" hidden>
+    <span class="plate" id="lap-job-plate">Analyse</span>
+    <div class="job-panel__body">
+      <p class="job-panel__title" id="lap-job-title"></p>
+      <p class="job-panel__meta" id="lap-job-meta"></p>
+    </div>
+    <button class="btn btn--stop" id="lap-cancel" type="button">Cancel analysis</button>
+  </div>
+  <p class="inventory__message" id="lap-message" role="status" aria-live="polite"></p>
+  <p class="board__error" id="lap-error" role="alert"></p>
+  <div id="lap-results-wrap" hidden>
+    <h3 id="lap-results-heading">Results for this recording</h3>
+    <ul class="result-list" id="lap-results" aria-labelledby="lap-results-heading"></ul>
+  </div>
+  <noscript><p class="notice">Enable JavaScript to choose laps. Analysed sessions also open from <a href="{{ url_for('sessions') }}">Sessions</a>.</p></noscript>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='laps.js') }}" defer></script>{% endblock %}
