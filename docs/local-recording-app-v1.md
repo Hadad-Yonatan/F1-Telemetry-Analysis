@@ -16,9 +16,11 @@ Recordings continue when the browser refreshes or closes. Incoming traffic
 becomes stale after three seconds of silence, but this does not stop recording.
 A successful probe is labelled as the last check result, not a continuous monitor.
 
-`--port`, `--udp-port` and `--data-dir` are server startup options. Browser requests
-cannot choose filesystem paths, upload files, change receiver configuration or
-execute shell commands. HTTP host choices are loopback only. The optional extra
+`--port`, `--udp-port` and `--data-dir` are server startup options; `--udp-port`
+overrides the saved UDP port for that run only. The only receiver setting a
+browser request can change is the UDP port for the next connection check or
+recording, from Settings (see `docs/local-settings-v1.md`). Browser requests
+cannot choose filesystem paths, upload files or execute shell commands. HTTP host choices are loopback only. The optional extra
 remains separate from the core offline analyzer. The double-click launcher and
 full session-management interface are later tasks.
 
@@ -33,12 +35,13 @@ operation; only the Record page offers Start, Check connection and Stop. If the
 status endpoint cannot be reached, the board says so instead of claiming that a
 recording stopped.
 
-Analysis and Settings are deliberately read-only in this version. Analysis
-explains how to start an analysis from Sessions and which features arrive later.
-Settings shows the UDP port and storage folders the app was started with, and
-links to the experimental Setup experiments pages, which are outside the
-primary Time Trial navigation. Choosing laps/reference and editable settings
-are later tasks.
+The Analysis page itself runs nothing: it explains how to start an analysis
+from Sessions and lists the analysed recordings, each linking to its Choose laps
+page (`/analysis/<capture-id>`, see "Choosing laps and reference"). Settings
+changes the UDP port used by the next connection check or recording, and offers
+Xbox connection help, a storage summary and a verified session-index rebuild
+(see `docs/local-settings-v1.md`); it also links to the experimental Setup
+experiments pages, which are outside the primary Time Trial navigation.
 
 The visual system is documented in `DESIGN.md`. Fonts are bundled for offline
 use: Atkinson Hyperlegible (Braille Institute) and Barlow Condensed (The Barlow
@@ -101,8 +104,16 @@ Responses are schema 1 envelopes with `data` or `error`.
 - `POST /api/app/v1/captures/<id>/archive`: `{"archived": true|false}`.
 - `POST /api/app/v1/captures/<id>/verify`: `{"request_id": ...}`; cancel with
   the jobs stop endpoint.
-- `POST /api/app/v1/captures/<id>/analyze`: `{"request_id": ...}`; cancel with
-  the jobs stop endpoint, which answers 409 once the job is finishing.
+- `POST /api/app/v1/captures/<id>/analyze`: `{"request_id": ...}` for the first
+  (default) analysis, or `{"request_id": ..., "reference_lap": N,
+  "comparison_laps": [N, ...]}` for a chosen selection; answers `{"job": ...}`
+  (202 while running), or `{"job": null, "result": {...}}` (200) when the same
+  selection already has a result. Cancel with the jobs stop endpoint, which
+  answers 409 once the job is finishing.
+- `GET /api/app/v1/captures/<id>/laps`: after the first analysis, every lap with
+  its official time, eligibility and the engine's exclusion reason in plain
+  words, the default selection, this recording's existing results and the
+  running operation, if any; 409 before the first analysis.
 
 No percentage is invented; stages, packet/byte counts and elapsed time are
 reported. Success of the underlying recording service is not exposed as Saved
@@ -173,6 +184,52 @@ orphaned child still holds the lease, the new server starts in Recovering: it
 never kills by PID, refuses new operations with 409 and reconciles as soon as
 the child releases the lease. Job-owned staging is removed only after its child
 has exited (or the lease is held again).
+
+## Choosing laps and reference
+
+After the first analysis, `/analysis/<capture-id>` lists every lap from the
+library index of an existing result (lap eligibility is a property of the
+recording, identical in every result): lap number, official time, Eligible or
+Excluded with the engine's reason in plain words (`incomplete`, `officially
+invalid`, `incomplete timed trace`; any other reason is shown as given). The
+default selection is the engine's: the fastest eligible lap (ties by lap
+number) against every other eligible lap. The user picks any eligible lap as
+reference and a non-empty set of other eligible laps; the reference's compare
+box is disabled. The selection lives in the URL
+(`?reference=N&compare=a,b`): every change pushes a history entry, so refresh
+restores the view and back/forward step through earlier selections without
+sending anything. A link naming unusable laps explains why and shows the
+default instead.
+
+Running a selection posts it to the analyze endpoint. The server validates it
+against the recording's laps and answers 400 for malformed values (non-integer,
+boolean, string, out of range, missing or extra fields) and 422 for an empty
+set, a duplicate, the reference among the compared laps, or an unknown or
+ineligible lap (laps of another recording are unknown here); it also requires
+the verified, unchanged file (409 otherwise). The comparison laps are sorted, so
+order never creates a different result. The run uses the same child, lease,
+cancel/finishing, recovery and publication path as the first analysis, with
+`--reference`/`--compare` passed to `analyze_capture(path, motion="auto",
+session_policy="time-trial", reference_lap=N, comparison_laps=[...])`; its bundle
+bytes equal that call's `write_analysis_bundle` output. A sorted explicit
+default selection produces exactly the first analysis's bytes.
+
+Result identity is the bundle ID (the digest of the analysis bytes), so each
+distinct (recording, reference, comparison set, engine) is its own immutable
+bundle in `data/analysis/`; earlier results are never replaced. An identical
+request returns the existing result without a new job when a bundle in the
+managed analysis folder with the current algorithm version has the same
+reference and comparison laps and still verifies on disk (a damaged one is
+re-run, which sets it aside as below); while it is still running, it returns the
+running operation; a repeated request ID returns its original operation. Any
+other selection while an operation runs gets 409. A failed, cancelled or
+restart-interrupted selection run never changes the recording's analysis state.
+
+If a result folder already exists under the same bundle ID but no longer
+verifies (damaged on disk), publication moves it aside, under the lease, to
+`data/analysis/.quarantine-<bundle-id>-<job-id>` (never deleted; library
+rebuilds skip dot-folders) and publishes the fresh bundle in its place, so
+analysing again after an unrecoverable restart now succeeds.
 
 ## Verification boundary
 

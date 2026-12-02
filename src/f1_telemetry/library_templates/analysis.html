@@ -8,11 +8,19 @@
 <section class="panel" aria-labelledby="later-heading">
   <div class="panel__head">
     <h2 id="later-heading">Analysing from the browser</h2>
-    <span class="tag tag--later">Lap choice later</span>
+    <span class="tag tag--later">Workspace later</span>
   </div>
-  <p>Start an analysis from <a href="{{ url_for('sessions') }}">Sessions</a>: verify a Time Trial recording, then choose Analyse. The fastest valid lap is the reference and every other valid lap is compared with it. Choosing the reference lap and the synchronized telemetry workspace are not available here yet. Nothing on this page runs an analysis.</p>
+  <p>Start an analysis from <a href="{{ url_for('sessions') }}">Sessions</a>: verify a Time Trial recording, then choose Analyse. The fastest valid lap is the reference and every other valid lap is compared with it. After that first analysis you can choose any valid lap as the reference and which laps to compare: open the recording below. The synchronized telemetry workspace is not available here yet. Nothing on this page runs an analysis.</p>
   <p>Analysed sessions open from Sessions, with their laps, comparisons, loss regions, corners and the full interactive report.</p>
   <a class="btn btn--primary" href="{{ url_for('sessions') }}">Open Sessions</a>
+</section>
+<section class="panel lap-picker" id="lap-picker" data-state="loading" aria-labelledby="lap-picker-heading">
+  <div class="panel__head">
+    <h2 id="lap-picker-heading">Choose laps</h2>
+    <p class="section-head__meta" id="lap-picker-summary" role="status">Loading analysed recordings…</p>
+  </div>
+  <ul class="result-list" id="lap-picker-list"></ul>
+  <noscript><p class="notice">Enable JavaScript to list analysed recordings.</p></noscript>
 </section>
 <section class="panel" aria-labelledby="channels-heading">
   <h2 id="channels-heading">Reading the evidence</h2>
@@ -25,3 +33,4 @@
   <p class="fine">Values are computed by the analysis engine and shown with units. Missing data is shown as unavailable, never estimated. Tracks without corner calibration are labelled by distance in metres.</p>
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='laps.js') }}" defer></script>{% endblock %}

@@ -12,13 +12,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Sequence
 
-from flask import jsonify, render_template, request
+from flask import abort, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
 from f1_telemetry.app_analysis import CaptureAnalysis
 from f1_telemetry.app_inventory import CaptureInventory
-from f1_telemetry.app_runtime import AppError, RecordingRuntime, TERMINAL, safe_path
+from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.app_settings import register_settings
 from f1_telemetry.library import init_library
 from f1_telemetry.library_web import create_app as create_library_app
@@ -133,7 +133,7 @@ def create_app(runtime: RecordingRuntime):
         except (sqlite3.Error, OSError):
             return failure("Local operation storage is unavailable. Check permissions and restart the app.", 503)
 
-    def body(expected):
+    def body(expected, *alternatives):
         if request.mimetype != "application/json":
             raise AppError("Expected a JSON request.", 415)
 
@@ -149,7 +149,7 @@ def create_app(runtime: RecordingRuntime):
             value = json.loads(request.get_data(), object_pairs_hook=unique)
         except (ValueError, UnicodeDecodeError) as error:
             raise AppError("Malformed JSON request.", 400) from error
-        if type(value) is not dict or set(value) != expected:
+        if type(value) is not dict or set(value) not in (expected, *alternatives):
             raise AppError("Unexpected or missing request fields.", 400)
         return value
 
@@ -158,8 +158,14 @@ def create_app(runtime: RecordingRuntime):
         return render_template("record.html", csrf_token=token, udp_port=runtime.udp_port)
 
     @app.get("/analysis")
-    def analysis_page():
-        return render_template("analysis.html")
+    @app.get("/analysis/<capture_id>")
+    def analysis_page(capture_id=None):
+        if capture_id is None:
+            return render_template("analysis.html")
+        if not ID.fullmatch(capture_id):
+            abort(404)
+        # Choosing laps starts analyses from this page, so it carries the mutation token.
+        return render_template("lap_selection.html", capture_id=capture_id, csrf_token=token)
 
     @app.get("/api/app/v1/status")
     def status():
@@ -193,11 +199,19 @@ def create_app(runtime: RecordingRuntime):
             return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
         return run(create)
 
+    @app.get("/api/app/v1/captures/<capture_id>/laps")
+    def capture_laps(capture_id):
+        return run(lambda: response(analysis.laps(capture_id)))
+
     @app.post("/api/app/v1/captures/<capture_id>/analyze")
     def analyze_capture(capture_id):
         def create():
-            job = analysis.start(capture_id, body({"request_id"})["request_id"])
-            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+            # Without lap fields: the first (default) analysis. With them: a chosen selection.
+            value = body({"request_id"}, {"request_id", "reference_lap", "comparison_laps"})
+            selection = (value["reference_lap"], value["comparison_laps"]) if "reference_lap" in value else None
+            outcome = analysis.start(capture_id, value["request_id"], selection)
+            job = outcome["job"]
+            return response(outcome, 200 if job is None or job["state"] in TERMINAL else 202)
         return run(create)
 
     @app.post("/api/app/v1/<kind>")

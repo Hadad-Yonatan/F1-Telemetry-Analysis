@@ -106,6 +106,10 @@
           text: item.results.length === 1 ? "Open analysis" : `Analysis ${index + 1}`,
           title: `Algorithm ${result.algorithm_version}`}))));
       cell.append(links);
+      if (item.integrity === "verified") {
+        cell.append(el("a", {className: "result-links__choose", href: `/analysis/${encodeURIComponent(item.id)}`,
+          "data-action": "choose-laps", text: "Choose laps", title: `Choose the reference and comparison laps for ${title(item)}`}));
+      }
     } else if (item.analysis) {
       cell.className = "state-cell";
       cell.append(el("span", {className: "state-tag", "data-state": item.analysis, text: analysisLabels[item.analysis]}));

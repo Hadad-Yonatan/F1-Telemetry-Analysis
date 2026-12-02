@@ -12,6 +12,12 @@ Only the parent publishes. It serialises cancellation against publication with
 no result is published, and after it the job is durably "finishing" with its
 bundle identity, so a crash between rename and library import is reconciled
 once on the next start (``reconcile_analysis_jobs``) and analysis never reruns.
+
+After the first analysis the user may choose any eligible reference lap and a
+non-empty set of other eligible laps. Each distinct (recording, reference,
+comparison set, engine) is its own immutable result: the bundle identity is the
+digest of the analysis bytes, and an identical request returns the result that
+already exists (or the operation already producing it) instead of a duplicate.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 from typing import Sequence
+from urllib.parse import quote
 
 from f1_telemetry.app_runtime import ID, TERMINAL, AppError, safe_path
 
@@ -56,6 +63,31 @@ NOT_ANALYSABLE = {
 REJECTIONS = {"capture has no normalized player samples":
               "This recording has no lap telemetry to analyse. Nothing was saved."}
 CHANGED = "The recording changed since it was verified. Verify it again, then analyse."
+QUARANTINE_PREFIX = ".quarantine-"
+# The engine's lap exclusion reasons in plain words; unknown reasons are shown as given.
+LAP_REASONS = {
+    "eligible": "Valid, complete lap",
+    "incomplete": "Not a complete lap: the lap was not finished or its timing is missing",
+    "officially invalid": "The game marked this lap invalid (for example for track limits)",
+    "incomplete timed trace": "Telemetry for this lap is incomplete, so it can't be compared",
+}
+FIRST = "Analyse this recording first. Its laps can be chosen once the first analysis is ready."
+
+
+def lap_reason(reason) -> str:
+    text = str(reason or "").strip()
+    return LAP_REASONS.get(text, text[:1].upper() + text[1:] if text else "Not eligible")
+
+
+def format_lap_time(milliseconds: int) -> str:
+    minutes, remainder = divmod(int(milliseconds), 60_000)
+    return f"{minutes}:{remainder / 1000:06.3f}"
+
+
+def _algorithm_version() -> str:
+    from f1_telemetry.lap_analysis import DEFAULT_ANALYSIS_CONFIG
+
+    return DEFAULT_ANALYSIS_CONFIG.algorithm_version
 
 
 def staging_root(runtime) -> Path:
@@ -143,14 +175,15 @@ def reconcile_analysis_jobs(runtime, db) -> None:
             except (OSError, ValueError, sqlite3.Error, AppError):
                 job.update(state="failed", message="The analysis was interrupted while saving its result and "
                            "the result could not be recovered. Analyse the recording again.")
-                _set_capture_state(db, job["capture_id"], "failed")
             else:
                 job.update(state="ready", message="Analysis ready. Its result was recovered after the app restarted.")
-                _set_capture_state(db, job["capture_id"], "ready")
         else:
             job.update(state="interrupted", message="The app stopped before this analysis finished. "
                        "Nothing was saved; analyse the recording again when you are ready.")
-            _set_capture_state(db, job["capture_id"], "interrupted")
+        # A chosen-laps run never relabels a recording that already has results,
+        # unless it recovered a ready result (as when it finishes normally).
+        if job.get("reference_lap") is None or job["state"] == "ready":
+            _set_capture_state(db, job["capture_id"], job["state"])
         runtime._write(db, job)
 
 
@@ -161,8 +194,12 @@ class CaptureAnalysis:
         self.runtime = runtime
         self.inventory = inventory
 
-    def _eligible(self, capture_id):
-        """The verified file to analyse, or an AppError explaining why not."""
+    def _eligible(self, capture_id, *, rerun=False):
+        """The verified file to analyse, or an AppError explaining why not.
+
+        A first analysis needs a recording without results; a chosen lap
+        selection (``rerun``) needs the first analysis to exist already.
+        """
         runtime = self.runtime
         with closing(runtime._connect()) as db:
             basename = self.inventory._capture(db, capture_id)["basename"]
@@ -185,14 +222,132 @@ class CaptureAnalysis:
         if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino, info.st_size, str(info.st_mtime_ns)) != (
                 row["device"], row["inode"], row["size_bytes"], row["modified_unix_ns"]):
             raise AppError(CHANGED, 409)
-        bundles = self.inventory._bundles({row["sha256"]})
-        if bundles is None:
-            raise AppError("The analysis library is unavailable. Check permissions and restart the app.", 503)
-        if bundles.get(row["sha256"]):
-            raise AppError("This recording already has an analysis. Open it from its row.", 409)
+        if not rerun:
+            bundles = self.inventory._bundles({row["sha256"]})
+            if bundles is None:
+                raise AppError("The analysis library is unavailable. Check permissions and restart the app.", 503)
+            if bundles.get(row["sha256"]):
+                raise AppError("This recording already has an analysis. Open it from its row.", 409)
         return basename, row["sha256"]
 
-    def start(self, capture_id, request_id):
+    # -- lap selection -----------------------------------------------------------
+
+    def _verified_digest(self, capture_id):
+        if not isinstance(capture_id, str) or not ID.fullmatch(capture_id):
+            raise AppError("Invalid recording identifier.", 400)
+        with closing(self.runtime._connect()) as db:
+            capture = self.inventory._capture(db, capture_id)
+            row = db.execute("SELECT status, support, sha256 FROM capture_verifications WHERE capture_id=?",
+                             (capture_id,)).fetchone()
+        if row is None or row["status"] != "verified" or row["support"] != "time_trial":
+            raise AppError(FIRST, 409)
+        return capture, row["sha256"]
+
+    def _library(self, digest):
+        """Current-engine results for one recording, read-only from the library index.
+
+        Returns ``(laps, results)``: the engine's lap eligibility (a property of
+        the recording, the same in every result) and the results this app
+        published, each with its reference and comparison laps. Only bundles in
+        the app's managed analysis folder count as existing results, because
+        only those are known to come from this app's fixed engine options.
+        """
+        uri = f"file:{quote(str(self.runtime.library_database))}?mode=ro"
+        try:
+            with closing(sqlite3.connect(uri, uri=True, timeout=1.0)) as db:
+                bundles = db.execute("SELECT bundle_id, root FROM bundles WHERE capture_sha256=? "
+                                     "AND algorithm_version=? ORDER BY bundle_id",
+                                     (digest, _algorithm_version())).fetchall()
+                managed = [bundle_id for bundle_id, root in bundles
+                           if Path(root) == bundle_root(self.runtime) / bundle_id]
+                source = (managed or [bundle_id for bundle_id, _ in bundles] or [None])[0]
+                laps = [] if source is None else db.execute(
+                    "SELECT lap_number, eligible, official_lap_time_ms, lap_json FROM laps "
+                    "WHERE bundle_id=? ORDER BY lap_number", (source,)).fetchall()
+                results = []
+                for bundle_id in managed:
+                    pairs = db.execute("SELECT reference_lap, comparison_lap FROM comparisons WHERE bundle_id=? "
+                                       "ORDER BY comparison_lap", (bundle_id,)).fetchall()
+                    if pairs and len({reference for reference, _ in pairs}) == 1:
+                        results.append({"bundle_id": bundle_id, "reference_lap": pairs[0][0],
+                                        "comparison_laps": [lap for _, lap in pairs]})
+        except sqlite3.Error as error:
+            raise AppError("The analysis library is unavailable. Check permissions and restart the app.",
+                           503) from error
+        rows = []
+        for number, eligible, time_ms, document in laps:
+            try:
+                reason = json.loads(document).get("reason")
+            except (ValueError, AttributeError):
+                reason = None
+            rows.append({"lap_number": number, "eligible": bool(eligible), "lap_time_ms": time_ms,
+                         # An unfinished lap has no official time: say so rather than show 0:00.000.
+                         "lap_time": format_lap_time(time_ms) if time_ms > 0 else None, "reason": reason,
+                         "explanation": lap_reason("eligible" if eligible else reason)})
+        return rows, results
+
+    @staticmethod
+    def _default(laps):
+        """The engine's default: the fastest eligible lap against every other eligible lap."""
+        eligible = [lap for lap in laps if lap["eligible"]]
+        if len(eligible) < 2:
+            return None
+        reference = min(eligible, key=lambda lap: (lap["lap_time_ms"], lap["lap_number"]))["lap_number"]
+        return {"reference_lap": reference,
+                "comparison_laps": [lap["lap_number"] for lap in eligible if lap["lap_number"] != reference]}
+
+    def laps(self, capture_id):
+        """Every lap with its time and eligibility, the default selection and existing results."""
+        capture, digest = self._verified_digest(capture_id)
+        laps, results = self._library(digest)
+        if not laps:
+            raise AppError(FIRST, 409)
+        default = self._default(laps)
+        for result in results:
+            result["default"] = default is not None and result["reference_lap"] == default["reference_lap"] \
+                and result["comparison_laps"] == default["comparison_laps"]
+        job = self.runtime.background_status()
+        return {"capture": {"id": capture["id"], "basename": capture["basename"],
+                            "display_name": self._display_name(capture["id"])},
+                "laps": laps, "default": default, "results": results, "job": job,
+                "recovering": self.runtime.recovering, "algorithm_version": _algorithm_version()}
+
+    def _display_name(self, capture_id):
+        with closing(self.runtime._connect()) as db:
+            row = db.execute("SELECT display_name FROM captures WHERE id=?", (capture_id,)).fetchone()
+        return row["display_name"] if row else None
+
+    @staticmethod
+    def _selection(laps, reference, comparisons):
+        """Validate a chosen selection against this recording's laps; canonical order."""
+        def number(value):
+            return type(value) is int and 0 < value < 1000
+
+        if not number(reference):
+            raise AppError("Choose the reference lap by its lap number.", 400)
+        if type(comparisons) is not list or not all(number(lap) for lap in comparisons):
+            raise AppError("Choose the laps to compare as a list of lap numbers.", 400)
+        if not comparisons:
+            raise AppError("Choose at least one lap to compare with the reference.", 422)
+        if len(set(comparisons)) != len(comparisons):
+            raise AppError("Each lap can be compared only once.", 422)
+        if reference in comparisons:
+            raise AppError(f"Lap {reference} is the reference, so it can't also be compared with itself.", 422)
+        known = {lap["lap_number"]: lap for lap in laps}
+        for role, lap in [("reference", reference)] + [("comparison", lap) for lap in comparisons]:
+            if lap not in known:
+                raise AppError(f"Lap {lap} is not part of this recording.", 422)
+            if not known[lap]["eligible"]:
+                use = "the reference" if role == "reference" else "compared"
+                raise AppError(f"Lap {lap} can't be {use}: {known[lap]['explanation']}.", 422)
+        return reference, sorted(comparisons)
+
+    def start(self, capture_id, request_id, selection=None):
+        """Start an analysis, or return what an identical earlier request produced.
+
+        Returns ``{"job": ...}`` for an operation, or ``{"job": None, "result": ...}``
+        when the requested selection already has a result.
+        """
         if not isinstance(capture_id, str) or not ID.fullmatch(capture_id):
             raise AppError("Invalid recording identifier.", 400)
         if not isinstance(request_id, str) or not ID.fullmatch(request_id):
@@ -200,14 +355,36 @@ class CaptureAnalysis:
         previous = self.runtime._load(request_id=request_id)
         if previous is not None:
             # A retried request returns its original operation before any other check.
-            return self.runtime.start_background(KIND, request_id, capture_id, {}, None)
-        basename, digest = self._eligible(capture_id)
+            return {"job": self.runtime.start_background(KIND, request_id, capture_id, {}, None)}
+        chosen = {}
+        if selection is None:
+            basename, digest = self._eligible(capture_id)
+        else:
+            basename, digest = self._eligible(capture_id, rerun=True)
+            laps, results = self._library(digest)
+            if not laps:
+                raise AppError(FIRST, 409)
+            reference, comparisons = self._selection(laps, *selection)
+            for result in results:
+                if (result["reference_lap"], result["comparison_laps"]) == (reference, comparisons):
+                    try:
+                        # Only a result that still verifies on disk is reused; a damaged
+                        # one is re-run, and publication sets the damaged copy aside.
+                        _verified(bundle_root(self.runtime) / result["bundle_id"], result["bundle_id"])
+                    except (OSError, ValueError):
+                        break
+                    return {"job": None, "result": {**result, "message": "This selection already has a result."}}
+            active = self.runtime.background_status()
+            if active and active["kind"] == KIND and active["capture_id"] == capture_id and \
+                    (active.get("reference_lap"), active.get("comparison_laps")) == (reference, comparisons):
+                return {"job": active}
+            chosen = dict(reference_lap=reference, comparison_laps=comparisons)
         fields = dict(state="analysing", stage="Starting analysis", basename=basename, sha256=digest,
                       message="Analysing. You can leave this page; the analysis keeps running.",
-                      bundle_id=None, worker_pid=None, pending_import=False)
-        return self.runtime.start_background(
+                      bundle_id=None, worker_pid=None, pending_import=False, **chosen)
+        return {"job": self.runtime.start_background(
             KIND, request_id, capture_id, fields,
-            lambda job, stop, update, lease: self._run(job, stop, update, lease), with_lease=True)
+            lambda job, stop, update, lease: self._run(job, stop, update, lease), with_lease=True)}
 
     # -- parent supervision --------------------------------------------------
 
@@ -218,6 +395,9 @@ class CaptureAnalysis:
                        "--capture", str(self.runtime.captures / job["basename"]),
                        "--staging", str(staging), "--lock", str(self.runtime.operation_lock),
                        "--lease-fd", str(lease.fd), "--parent-fd", str(read_end)]
+            if job.get("reference_lap") is not None:
+                command += ["--reference", str(job["reference_lap"]),
+                            "--compare", ",".join(str(lap) for lap in job["comparison_laps"])]
             process = subprocess.Popen(command, pass_fds=(lease.fd, read_end), stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=staging,
                                        text=True, encoding="utf-8")
@@ -310,6 +490,8 @@ class CaptureAnalysis:
         return self._publish(job, stop, update, staging / "bundle")
 
     def _persist(self, job, state):
+        if job.get("reference_lap") is not None and state != "ready":
+            return None
         capture_id = job["capture_id"]
         return lambda db: _set_capture_state(db, capture_id, state)
 
@@ -333,13 +515,21 @@ class CaptureAnalysis:
         except (OSError, sqlite3.Error, AppError):
             return "failed", "The result could not be saved. Check disk space and permissions, then retry.", \
                 self._persist(job, "failed")
+        replaced = False
         try:
             if os.path.lexists(target):
-                # Same analysis bytes already published (identity is the analysis digest).
-                _verified(target, bundle.bundle_id)
+                try:
+                    # Same analysis bytes already published (identity is the analysis digest).
+                    _verified(target, bundle.bundle_id)
+                except (OSError, ValueError):
+                    # A damaged copy under this identity: set it aside (never delete
+                    # user data) inside the managed root, then publish the fresh one.
+                    os.rename(target, target_root / f"{QUARANTINE_PREFIX}{bundle.bundle_id}-{job['id']}")
+                    os.rename(staged, target)
+                    replaced = True
             else:
                 os.rename(staged, target)
-        except (OSError, ValueError):
+        except OSError:
             return "failed", "The result could not be saved. Check disk space and permissions, then retry.", \
                 self._persist(job, "failed")
         try:
@@ -348,7 +538,10 @@ class CaptureAnalysis:
             update(pending_import=True)
             return "error", ("The result was saved but could not be added to the library. Restart the app to "
                              "finish adding it; the recording will not be analysed again."), None
-        return "ready", "Analysis ready.", self._persist(job, "ready")
+        message = "Analysis ready."
+        if replaced:
+            message += " A damaged earlier copy of this result was set aside and replaced."
+        return "ready", message, self._persist(job, "ready")
 
 
 # -- child process -------------------------------------------------------------
@@ -392,6 +585,8 @@ def child_main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lock", type=Path, required=True)
     parser.add_argument("--lease-fd", type=int, required=True)
     parser.add_argument("--parent-fd", type=int, required=True)
+    parser.add_argument("--reference", type=int)
+    parser.add_argument("--compare", type=lambda text: [int(lap) for lap in text.split(",")])
     args = parser.parse_args(argv)
     if not _hold_lease(args.lease_fd, args.lock):
         return EXIT_LEASE
@@ -406,7 +601,11 @@ def child_main(argv: Sequence[str] | None = None) -> int:
         _emit(event="stage", stage="Analysing laps")
         # The existing engine defaults: fastest valid reference, all other laps,
         # bundled corner catalog, motion when available; strict Time Trial policy.
-        result = analyze_capture(args.capture, motion="auto", session_policy="time-trial")
+        # A chosen selection changes only the reference and comparison laps.
+        selection = {}
+        if args.reference is not None:
+            selection = dict(reference_lap=args.reference, comparison_laps=args.compare)
+        result = analyze_capture(args.capture, motion="auto", session_policy="time-trial", **selection)
         _emit(event="stage", stage="Writing results")
         write_analysis_bundle(result, args.staging / "bundle")
     except ValueError as error:
