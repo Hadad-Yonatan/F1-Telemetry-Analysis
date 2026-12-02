@@ -48,8 +48,10 @@
 </table></div>
 {% elif active_filters %}
 <div class="empty"><p>No sessions match these filters.</p><a class="btn btn--secondary" href="{{ url_for('sessions') }}">Clear filters</a></div>
+{% elif result.total %}
+<div class="empty"><p>No sessions on this page.</p><a class="btn btn--secondary" href="{{ url_for('sessions', **query) }}">Go to the first page</a></div>
 {% else %}
-<div class="empty"><p>No sessions match these filters.</p><p class="empty__hint">No analysed sessions are indexed yet. Recordings appear here once they have been analysed; analysing from the browser arrives in a later update.</p></div>
+<div class="empty"><p>No analysed sessions yet.</p><p class="empty__hint">Recordings appear here once they have been analysed; analysing from the browser arrives in a later update.</p></div>
 {% endif %}
 {% if previous or following %}
 <nav class="pager" aria-label="Pagination">

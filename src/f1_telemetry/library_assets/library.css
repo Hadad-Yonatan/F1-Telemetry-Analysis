@@ -74,6 +74,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { scrollbar-color: var(--line-strong) var(--ground); -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--ground); color: var(--ink);
   font: 1rem/1.55 var(--font-body); font-variant-numeric: tabular-nums; }

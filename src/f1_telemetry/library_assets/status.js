@@ -37,6 +37,11 @@
     try {
       const response = await fetch("/api/app/v1/status", {cache: "no-store", credentials: "same-origin"});
       const value = await response.json();
+      if (!response.ok && value && value.error && typeof value.error.message === "string") {
+        // The app answered but could not read operation storage: status is unknown, not offline.
+        emit({reachable: true, unavailable: value.error.message, job: last.job === undefined ? null : last.job});
+        return;
+      }
       if (!response.ok || !value || typeof value.data !== "object" || value.data === null) throw new Error("status");
       const job = value.data.job;
       emit({reachable: true, job: job && typeof job === "object" ? job : null});
@@ -59,7 +64,21 @@
   if (board) {
     const text = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
     let announced = null;
-    listeners.push(({reachable, job}) => {
+    listeners.push(({reachable, unavailable, job}) => {
+      if (unavailable) {
+        board.dataset.state = "unreachable";
+        board.dataset.kind = "";
+        board.removeAttribute("data-stale");
+        text("board-plate", "Unknown");
+        text("board-label", "Recording status unavailable");
+        const hidden = document.getElementById("board-elapsed");
+        if (hidden) hidden.hidden = true;
+        text("board-meta", "A recording may still be running. Open Record to check.");
+        text("board-link", "Go to Record");
+        if (announced !== null && announced !== "unavailable") text("board-live", "Recording status unavailable.");
+        announced = "unavailable";
+        return;
+      }
       const active = reachable && isActive(job);
       const stale = active && job.state === "recording" && job.receiving_stale === true;
       board.dataset.state = !reachable ? "unreachable" : active ? job.state : "idle";

@@ -7,11 +7,17 @@
   <p class="lede">Check the connection, start recording, drive, then stop. Recording keeps running while you browse other pages or close this tab.</p>
 </div>
 <div class="record-layout">
-  <section class="board" id="record-board" data-state="idle" aria-labelledby="operation-heading">
+  {%- set job = app_status %}
+  {%- set active = job is not none and job.state not in ('saved', 'completed', 'cancelled', 'timed_out', 'buffer_full', 'error', 'interrupted') %}
+  <section class="board" id="record-board" data-state="{{ 'unreachable' if not app_status_available else job.state if job else 'idle' }}"{% if job %} data-kind="{{ job.kind }}"{% endif %} aria-labelledby="operation-heading">
     <h2 class="visually-hidden" id="operation-heading">Recording status</h2>
     <div class="board__head">
-      <span class="plate" id="record-plate">Ready</span>
-      <p class="board__state" id="state" role="status" aria-live="polite">Loading status…</p>
+      <span class="plate" id="record-plate">
+        {%- if not app_status_available %}Unknown{% elif not job %}Ready{% elif active and job.kind == 'record' %}<span class="rec-dot" aria-hidden="true"></span>Rec{% elif active %}Check{% elif job.state == 'saved' %}Saved{% elif job.state == 'completed' %}Passed{% else %}{{ {'timed_out': 'Timed out', 'cancelled': 'Cancelled', 'interrupted': 'Interrupted'}.get(job.state, 'Failed') }}{% endif -%}
+      </span>
+      <p class="board__state" id="state" role="status" aria-live="polite">
+        {%- if not app_status_available %}Recording status unavailable{% elif job %}{{ state_labels.get(job.state, job.state) }}{% else %}Ready to check connection or record{% endif -%}
+      </p>
     </div>
     <p class="board__traffic" id="traffic"></p>
     <dl class="board__figures" id="counts" hidden>

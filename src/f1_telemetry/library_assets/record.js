@@ -56,8 +56,16 @@
     if (!response.ok) throw new Error(value.error ? value.error.message : "The local app could not complete this request.");
     return value.data;
   }
-  subscribe(({reachable, job: value}) => {
-    if (reachable) {
+  subscribe(({reachable, unavailable, job: value}) => {
+    if (unavailable) {
+      available = false;
+      wasUnavailable = true;
+      get("state").textContent = "Recording status unavailable";
+      get("request-error").textContent = `${unavailable} A recording may still be running; this page cannot confirm it stopped.`;
+      get("record-plate").textContent = "Unknown";
+      get("record-board").dataset.state = "unreachable";
+      controls();
+    } else if (reachable) {
       available = true;
       if (wasUnavailable) get("request-error").textContent = "";
       wasUnavailable = false;

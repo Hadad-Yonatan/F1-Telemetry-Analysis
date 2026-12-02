@@ -210,6 +210,13 @@ class ShellBrowserTests(unittest.TestCase):
         expect(strip.locator("#board-meta")).to_contain_text("cannot confirm it stopped")
         page.unroute("**/api/app/v1/status")
         page.route("**/api/app/v1/status", lambda route: route.fulfill(
+            status=503, content_type="application/json",
+            body=json.dumps({"schema_version": 1, "error": {"status": 503, "message": "Local operation storage is unavailable."}})))
+        expect(strip.locator("#board-plate")).to_have_text("Unknown")
+        expect(strip.locator("#board-label")).to_have_text("Recording status unavailable")
+        expect(strip.locator("#board-meta")).to_contain_text("may still be running")
+        page.unroute("**/api/app/v1/status")
+        page.route("**/api/app/v1/status", lambda route: route.fulfill(
             status=200, content_type="application/json",
             body=fake_status({"state": "mystery", "kind": "record", "elapsed_seconds": None})))
         expect(strip.locator("#board-label")).to_have_text("Unknown state")
@@ -222,6 +229,19 @@ class ShellBrowserTests(unittest.TestCase):
         record = self.page()
         record.goto(self.base)
         expect(record.get_by_role("button", name="Check connection")).to_be_enabled()
+        expect(record.get_by_role("status")).to_have_text("Ready to check connection or record")
+        expect(record.locator("#counts")).to_be_hidden()
+        expect(record.locator("#request-error")).to_be_hidden()
+        record.route("**/api/app/v1/status", lambda route: route.fulfill(
+            status=503, content_type="application/json",
+            body=json.dumps({"schema_version": 1, "error": {"status": 503, "message": "Local operation storage is unavailable."}})))
+        expect(record.get_by_role("status")).to_have_text("Recording status unavailable")
+        expect(record.locator("#record-plate")).to_have_text("Unknown")
+        expect(record.get_by_role("alert")).to_contain_text("Local operation storage is unavailable. A recording may still be running")
+        expect(record.get_by_role("button", name="Start recording")).to_be_disabled()
+        record.unroute("**/api/app/v1/status")
+        expect(record.get_by_role("button", name="Start recording")).to_be_enabled()
+        expect(record.locator("#request-error")).to_be_hidden()
         port = self.server.server_port
         self.stop_app()
         for view in (page, record):

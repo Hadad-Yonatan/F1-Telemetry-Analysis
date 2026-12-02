@@ -145,6 +145,29 @@ class AppShellTests(unittest.TestCase):
         sized = self.client.get("/sessions?page_size=5").text
         self.assertIn('<details class="filters-panel">', sized, "page size alone is not a filter")
 
+    def test_sessions_empty_states_do_not_contradict_the_count(self):
+        beyond = self.client.get("/sessions?page=99").text
+        self.assertIn("1 analysed session in the library.", beyond)
+        self.assertIn("No sessions on this page.", beyond)
+        self.assertIn('href="/sessions"', beyond)
+        self.assertNotIn("No analysed sessions", beyond)
+        self.assertNotIn("match these filters", beyond)
+
+    def test_record_page_renders_the_status_snapshot_before_polling(self):
+        idle = self.client.get("/").text
+        self.assertIn('id="record-board" data-state="idle"', idle)
+        self.assertRegex(idle, r'id="record-plate">\s*Ready')
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token}
+        self.client.post("/api/app/v1/record", headers=headers, json={"request_id": uuid.uuid4().hex})
+        active = self.client.get("/").text
+        self.assertIn('id="record-board" data-state="waiting" data-kind="record"', active)
+        self.assertRegex(active, r'id="record-plate">\s*<span class="rec-dot" aria-hidden="true"></span>Rec')
+        self.assertIn('id="state" role="status" aria-live="polite">Waiting for telemetry<', active)
+        with patch.object(self.runtime, "status", side_effect=sqlite3.OperationalError("locked")):
+            failed = self.client.get("/").text
+        self.assertIn('id="record-board" data-state="unreachable"', failed)
+        self.assertRegex(failed, r'id="record-plate">\s*Unknown')
+
     def test_long_values_are_escaped(self):
         name = "<b>Autódromo Internacional del Circuito de Prueba Extremadamente Largo</b>" * 3
         with closing(sqlite3.connect(self.runtime.library_database)) as db, db:
@@ -157,6 +180,15 @@ class AppShellTests(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("flask"), "requires optional library extra")
 class StandaloneLibraryShellTests(unittest.TestCase):
+    def test_standalone_empty_library_says_nothing_is_indexed(self):
+        from f1_telemetry.library_web import create_app
+        with tempfile.TemporaryDirectory() as temp:
+            database = Path(temp) / "index.sqlite3"
+            init_library(database)
+            html = create_app(database).test_client().get("/").text
+            self.assertIn("No analysed sessions yet.", html)
+            self.assertNotIn("match these filters", html)
+
     def test_standalone_library_stays_script_free_with_expanded_filters(self):
         from f1_telemetry.library_web import create_app
         with tempfile.TemporaryDirectory() as temp:
