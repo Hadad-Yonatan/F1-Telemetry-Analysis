@@ -16,6 +16,7 @@ from flask import jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
+from f1_telemetry.app_analysis import CaptureAnalysis
 from f1_telemetry.app_inventory import CaptureInventory
 from f1_telemetry.app_runtime import AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.library import init_library
@@ -34,12 +35,16 @@ STATE_LABELS = {
     "completed": "Last connection check passed", "cancelled": "Cancelled",
     "timed_out": "Connection timed out", "buffer_full": "Connection buffer full",
     "error": "Operation failed", "interrupted": "Previous operation interrupted",
+    "analysing": "Analysing", "finishing": "Finishing", "ready": "Analysis ready",
+    "no_laps": "No comparable laps", "failed": "Analysis failed", "recovering": "Recovering",
 }
 
 INVENTORY_STATES = (
     ("unverified", "Unverified"), ("verifying", "Verifying"), ("verified", "Verified"),
     ("invalid", "Invalid"), ("interrupted", "Interrupted"), ("recording", "Recording"),
-    ("unanalysed", "Unanalysed"), ("ready", "Analysis ready"), ("failed", "Analysis failed"),
+    ("unanalysed", "Unanalysed"), ("analysing", "Analysing"), ("ready", "Analysis ready"),
+    ("no_laps", "No comparable laps"), ("failed", "Analysis failed"),
+    ("unsupported", "Not analysable"),
 )
 
 
@@ -66,6 +71,7 @@ def create_app(runtime: RecordingRuntime):
     app.config["MAX_CONTENT_LENGTH"] = 1024
     app.extensions["recording_runtime"] = runtime
     inventory = CaptureInventory(runtime)
+    analysis = CaptureAnalysis(runtime, inventory)
     token = secrets.token_urlsafe(32)
 
     def response(data, status=200):
@@ -190,6 +196,13 @@ def create_app(runtime: RecordingRuntime):
     def verify_capture(capture_id):
         def create():
             job = inventory.verify(capture_id, body({"request_id"})["request_id"])
+            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+        return run(create)
+
+    @app.post("/api/app/v1/captures/<capture_id>/analyze")
+    def analyze_capture(capture_id):
+        def create():
+            job = analysis.start(capture_id, body({"request_id"})["request_id"])
             return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
         return run(create)
 

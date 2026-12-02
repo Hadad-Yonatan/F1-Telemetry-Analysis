@@ -300,13 +300,15 @@ tbody th { overflow-wrap: break-word; min-width: 10rem; }
 .rename-form { display: flex; flex-wrap: wrap; gap: .4rem; }
 .rename-form input { flex: 1 1 10rem; min-width: 0; }
 .btn--small { min-height: 2.75rem; padding: .35rem .7rem .3rem; font-size: .95rem; }
-.row-actions { white-space: nowrap; }
+.row-actions { min-width: 13rem; }
+.row-actions .btn { margin: .1rem 0; }
 .state-cell { min-width: 8rem; }
 .state-cell__note { display: block; font-size: .8125rem; color: var(--ink-2); }
 .state-tag { display: inline-block; font: 600 .95rem/1.2 var(--font-board); letter-spacing: .02em; text-transform: uppercase; color: var(--ink-2); }
 .state-tag[data-state="verified"], .state-tag[data-state="ready"] { color: var(--done-ink); }
 .state-tag[data-state="invalid"], .state-tag[data-state="failed"] { color: var(--live-ink); }
-.state-tag[data-state="verifying"], .state-tag[data-state="interrupted"], .state-tag[data-state="recording"] { color: var(--attention-ink); }
+.state-tag[data-state="verifying"], .state-tag[data-state="interrupted"], .state-tag[data-state="recording"],
+.state-tag[data-state="analysing"] { color: var(--attention-ink); }
 .unknown { color: var(--ink-2); }
 .result-links { list-style: none; margin: 0; padding: 0; }
 

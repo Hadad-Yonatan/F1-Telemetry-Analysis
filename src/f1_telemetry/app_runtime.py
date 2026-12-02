@@ -24,7 +24,9 @@ from f1_telemetry.probe import DEFAULT_PORT, bind_udp_socket, check_connection
 
 
 ID = re.compile(r"[0-9a-f]{32}")
-TERMINAL = ("saved", "completed", "cancelled", "timed_out", "buffer_full", "error", "interrupted")
+# Analysis outcomes (ready, no_laps, failed) are terminal states of an "analyze" job.
+TERMINAL = ("saved", "completed", "cancelled", "timed_out", "buffer_full", "error", "interrupted",
+            "ready", "no_laps", "failed")
 RECORDING_KINDS = ("probe", "record")
 APP_STATE_VERSION = 2
 
@@ -61,7 +63,10 @@ _MIGRATE_V2 = """
 """
 
 
-BACKGROUND_BUSY = "A recording is being verified. Wait for it to finish or cancel it in Sessions."
+BACKGROUND_BUSY = "A recording is being verified or analysed. Wait for it to finish or cancel it in Sessions."
+RECOVERING = ("Recovering: a previous analysis is still stopping. Nothing new can start until it has "
+              "stopped; this usually takes a few seconds.")
+FINISHING = "Finishing: the result is being saved and can no longer be cancelled."
 
 
 class AppError(Exception):
@@ -142,14 +147,30 @@ class RecordingRuntime:
         self._background_thread = None
         self._background_started = 0.0
         self._background_last = None
+        # True while a previous server's analysis worker still holds the operation lease.
+        self.recovering = False
+        self._recovery_stop = threading.Event()
+        self._recovery_thread = None
         self._instance = FileLease(self.state_dir / "server.lock")
         try:
+            self._migrate()
             # Recovery cannot claim old operations stopped while their lease is held.
-            lease = FileLease(self.operation_lock)
             try:
-                self._initialize()
-            finally:
-                lease.close()
+                lease = FileLease(self.operation_lock)
+            except AppError as error:
+                if error.status != 409:
+                    raise
+                # An orphaned analysis worker still holds the lease: wait for it to
+                # exit (it watches for this server's predecessor), never kill it.
+                self.recovering = True
+                self._recovery_thread = threading.Thread(target=self._await_recovery,
+                                                         name="app-recovery", daemon=True)
+                self._recovery_thread.start()
+            else:
+                try:
+                    self._initialize()
+                finally:
+                    lease.close()
         except BaseException:
             self._instance.close()
             raise
@@ -169,7 +190,8 @@ class RecordingRuntime:
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
 
-    def _initialize(self):
+    def _migrate(self):
+        # Analysis workers never write app state, so migration does not need the lease.
         with closing(self._connect()) as db, db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, 1, APP_STATE_VERSION):
@@ -178,12 +200,36 @@ class RecordingRuntime:
                 # One transaction: a failed migration leaves the previous version intact.
                 db.executescript(f"BEGIN; {_SCHEMA_V1} {_MIGRATE_V2} "
                                  f"PRAGMA user_version={APP_STATE_VERSION}; COMMIT;")
+
+    def _await_recovery(self):
+        while not self._recovery_stop.wait(0.2):
+            try:
+                lease = FileLease(self.operation_lock)
+            except (AppError, OSError):
+                continue
+            try:
+                self._initialize()
+            except (OSError, sqlite3.Error, AppError):
+                continue
+            finally:
+                lease.close()
+            with self._mutex:
+                self.recovering = False
+            return
+
+    def _initialize(self):
+        """Reconcile once, holding the operation lease: no old worker can still run."""
+        from f1_telemetry.app_analysis import clean_staging, reconcile_analysis_jobs
+
+        with closing(self._connect()) as db, db:
+            reconcile_analysis_jobs(self, db)
             rows = db.execute("SELECT snapshot FROM jobs").fetchall()
             for row in rows:
                 job = json.loads(row["snapshot"])
                 if job["state"] not in TERMINAL:
                     job.update(state="interrupted", message="The app stopped before this operation completed. Original data was kept.")
                     self._write(db, job)
+        clean_staging(self)
 
     @staticmethod
     def _write(db, job):
@@ -217,6 +263,12 @@ class RecordingRuntime:
                     return result
                 if self._background_last is not None and self._background_last["id"] == job_id:
                     return copy.deepcopy(self._background_last)
+                if self.recovering:
+                    job = self._load(job_id=job_id)
+                    if job is not None and job["kind"] not in RECORDING_KINDS and job["state"] not in TERMINAL:
+                        # Not reconciled until the previous worker releases the lease.
+                        return {**job, "state": "recovering", "stage": "Recovering", "message": RECOVERING}
+                    return job
             job = self._active if self._active and job_id in (None, self._active["id"]) else None
             if job is None:
                 job = self._last if self._last and job_id in (None, self._last["id"]) else self._load(job_id=job_id)
@@ -237,6 +289,8 @@ class RecordingRuntime:
                 if previous["kind"] != kind:
                     raise AppError("That request identifier was already used for another operation.", 409)
                 return self.status(previous["id"])
+            if self.recovering:
+                raise AppError(RECOVERING, 409)
             if self._active is not None:
                 raise AppError("Stop the current operation before starting another.", 409)
             if self._background is not None:
@@ -285,6 +339,8 @@ class RecordingRuntime:
                 raise AppError("Operation not found.", 404)
             background = self._background
             if background is not None and background["id"] == job_id:
+                if background["state"] == "finishing":
+                    raise AppError(FINISHING, 409)
                 if background["state"] not in TERMINAL and background["state"] != "stopping":
                     background.update(state="stopping", stage="Cancelling",
                                       message="Cancelling; nothing from this run will be saved.")
@@ -360,13 +416,15 @@ class RecordingRuntime:
                 self._stop = None
                 self._thread = None
 
-    def start_background(self, kind, request_id, capture_id, fields, work):
+    def start_background(self, kind, request_id, capture_id, fields, work, *, with_lease=False):
         """Run one non-recording operation holding the app-wide operation lease.
 
         ``work(job, stop, update)`` runs on a worker thread and returns
         ``(state, message, persist)``. ``persist(db)``, when given, is committed
         in the same transaction as the final job state, and only if no cancel
-        was accepted first: cancellation never stores partial results.
+        was accepted first: cancellation never stores partial results. With
+        ``with_lease`` the work also receives the held lease (to share it with a
+        child process) as a fourth argument.
         """
         if kind in RECORDING_KINDS or not isinstance(request_id, str) or not ID.fullmatch(request_id):
             raise AppError("Expected a valid request identifier.", 400)
@@ -378,6 +436,8 @@ class RecordingRuntime:
                 if previous["kind"] != kind or previous["capture_id"] != capture_id:
                     raise AppError("That request identifier was already used for another operation.", 409)
                 return self.status(previous["id"])
+            if self.recovering:
+                raise AppError(RECOVERING, 409)
             if self._active is not None:
                 raise AppError("Stop the current recording or connection check first.", 409)
             if self._background is not None:
@@ -391,7 +451,7 @@ class RecordingRuntime:
                                (job["id"], request_id, kind, capture_id, job["state"], job["created"],
                                 job["created"], json.dumps(job)))
                 stop = threading.Event()
-                thread = threading.Thread(target=self._run_background, args=(job, stop, lease, work),
+                thread = threading.Thread(target=self._run_background, args=(job, stop, lease, work, with_lease),
                                           name=f"app-{kind}", daemon=False)
                 self._background, self._background_stop = job, stop
                 self._background_started = time.monotonic()
@@ -410,17 +470,34 @@ class RecordingRuntime:
             if self._background is job:
                 job.update(values)
 
-    def _run_background(self, job, stop, lease, work):
+    def begin_finishing(self, job, stop, **values):
+        """Atomically refuse further cancellation unless a cancel was already accepted.
+
+        Returns False when cancelled first. Otherwise the job is durably marked
+        "finishing" (with ``values``, e.g. the result to publish) before any
+        publication step, so a crash after this point is recoverable.
+        """
+        with self._mutex:
+            if stop.is_set() or self._background is not job:
+                return False
+            job.update(values, state="finishing")
+            with closing(self._connect()) as db, db:
+                self._write(db, job)
+            return True
+
+    def _run_background(self, job, stop, lease, work, with_lease=False):
         state, message, persist = "error", "The operation failed. Original recordings were kept.", None
         try:
-            state, message, persist = work(job, stop, lambda **values: self._update_background(job, **values))
+            update = lambda **values: self._update_background(job, **values)  # noqa: E731
+            state, message, persist = work(job, stop, update, lease) if with_lease else work(job, stop, update)
         except Exception:
             state, message, persist = "error", "The operation failed. Original recordings were kept.", None
         except BaseException:
             state, message, persist = "interrupted", "The operation was interrupted. Nothing was saved.", None
         finally:
             with self._mutex:
-                if stop.is_set() and state not in ("error", "interrupted"):
+                # Once finishing began, no cancel was accepted (shutdown may still set stop).
+                if stop.is_set() and state not in ("error", "interrupted") and job["state"] != "finishing":
                     # A cancel accepted before this point always wins over publication.
                     state, message, persist = "cancelled", "Cancelled. Nothing from this run was saved.", None
                 final = {**job, "state": state, "message": message, "stage": None,
@@ -442,6 +519,9 @@ class RecordingRuntime:
             return self.status(self._background["id"]) if self._background is not None else None
 
     def close(self):
+        self._recovery_stop.set()
+        if self._recovery_thread is not None:
+            self._recovery_thread.join()
         with self._mutex:
             self._closing = True
             threads = [self._thread, self._background_thread]

@@ -39,6 +39,11 @@ INVALID_REASONS = {
 }
 SESSION_LABELS = {"time_trial": "Time Trial", "unsupported_session_mode": "Unsupported mode",
                   "multiple_sessions": "Multiple sessions"}
+# Why a recording that is not a single verified Time Trial can't be analysed.
+NOT_ANALYSABLE = {"unsupported_session_mode": "Only Time Trial can be analysed",
+                  "unknown": "No session information"}
+# Persisted analysis outcomes shown when no library result exists.
+ANALYSIS_OUTCOMES = ("failed", "no_laps", "interrupted")
 
 
 @lru_cache(maxsize=1)
@@ -151,6 +156,7 @@ class CaptureInventory:
                     row["changed"] = True
         job = self.runtime.background_status()
         verifying = job["capture_id"] if job and job["kind"] == "verify" else None
+        analysing = job["capture_id"] if job and job["kind"] == "analyze" else None
         recording = {name for name in excluded}
         bundles = self._bundles({row["sha256"] for row in rows if row["sha256"]})
         items = []
@@ -159,12 +165,12 @@ class CaptureInventory:
             if name not in present and name not in recording:
                 continue  # Registry rows without a file (cancelled or not yet created) stay hidden.
             items.append(self._describe(row, present.get(name), name in recording,
-                                        row["id"] == verifying, bundles))
-        return {"captures": items, "job": job if job and job["kind"] == "verify" else None,
+                                        row["id"] == verifying, bundles, row["id"] == analysing))
+        return {"captures": items, "job": job, "recovering": self.runtime.recovering,
                 "library_available": bundles is not None}
 
     @staticmethod
-    def _describe(row, candidate, recording, verifying, bundles):
+    def _describe(row, candidate, recording, verifying, bundles, analysing=False):
         status, support = row["status"], row["support"]
         problem = None
         if recording:
@@ -182,20 +188,29 @@ class CaptureInventory:
         else:
             integrity = "unverified"
         results = []
-        analysis = None
+        analysis = analysis_note = None
         if status == "verified" and support not in INVALID_SUPPORT:
+            # Existing library results stay linked whatever produced them.
             results = (bundles or {}).get(row["sha256"], [])
-            if results:
+            if analysing:
+                analysis = "analysing"
+            elif results:
                 analysis = "ready"
-            elif row["analysis_state"] == "failed":
-                analysis = "failed"
+            elif support != "time_trial":
+                analysis, analysis_note = "unsupported", NOT_ANALYSABLE.get(support, "Not a Time Trial session")
+            elif row["analysis_state"] in ANALYSIS_OUTCOMES:
+                analysis = row["analysis_state"]
             elif bundles is not None:
                 analysis = "unanalysed"
         verified = status == "verified"
+        # One verified Time Trial session, unchanged since verification, with no result yet.
+        can_analyse = (analysis in ("unanalysed", "failed", "interrupted")
+                       and not recording and not verifying and not row.get("changed"))
         return {
             "id": row["id"], "basename": row["basename"], "display_name": row["display_name"],
             "archived": bool(row["archived"]), "integrity": integrity, "problem": problem,
-            "analysis": analysis, "results": results,
+            "analysis": analysis, "analysis_note": analysis_note, "results": results,
+            "can_analyse": can_analyse,
             "recording_interrupted": row["state"] == "interrupted",
             "changed_since_verification": bool(row.get("changed")),
             "size_bytes": candidate.size_bytes if candidate else None,
@@ -207,7 +222,7 @@ class CaptureInventory:
             "session": SESSION_LABELS.get(support) if verified else None,
             "records": row["records"] if verified else None,
             "verified_at": row["verified_at"],
-            "can_verify": not recording and not verifying,
+            "can_verify": not recording and not verifying and not analysing,
         }
 
     # -- organization ------------------------------------------------------
