@@ -19,11 +19,12 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from f1_telemetry import app_launcher
+from f1_telemetry import app_analysis, app_launcher
 from f1_telemetry.app_runtime import TERMINAL, RecordingRuntime
 from f1_telemetry.local_app import APP_NAME, create_app
+from tests.test_app_lap_selection import write_laps
 from tests.test_app_runtime import free_port, wait_for
 
 CHECKOUT = Path(__file__).resolve().parent.parent
@@ -38,8 +39,8 @@ def free_tcp_port():
         return tcp.getsockname()[1]
 
 
-def launch(*args, python=None, flags=(), timeout=60):
-    environment = {**os.environ, "PYTHONPATH": str(SOURCE)}
+def launch(*args, python=None, flags=(), timeout=60, env=None):
+    environment = {**os.environ, "PYTHONPATH": str(SOURCE), **(env or {})}
     return subprocess.run([python or sys.executable, *flags, "-m", "f1_telemetry.app_launcher", *args],
                           capture_output=True, text=True, env=environment, stdin=subprocess.DEVNULL,
                           timeout=timeout, cwd=CHECKOUT)
@@ -111,6 +112,21 @@ class LauncherProcessTests(unittest.TestCase):
         self.assertIn("not running", launch("--data-dir", str(self.data), "--stop").stdout)
         self.assertEqual(self.start().returncode, 0)
         self.assertNotEqual(self.server_file()["pid"], pid)
+
+    def test_proxy_settings_never_route_loopback_requests(self):
+        # An unreachable proxy for every scheme: identity checks and Stop must still reach the app directly.
+        proxy = {name: "http://proxy.invalid:9" for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY")}
+        proxy.update(no_proxy="", NO_PROXY="")
+        started = launch("--data-dir", str(self.data), "--port", str(self.port), "--no-browser", env=proxy)
+        self.addCleanup(self.ensure_stopped, self.data)
+        self.assertEqual(started.returncode, 0, started.stdout + started.stderr)
+        again = launch("--data-dir", str(self.data), "--port", str(self.port), "--no-browser", env=proxy)
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertIn("already running", again.stdout)
+        stopped = launch("--data-dir", str(self.data), "--stop", env=proxy)
+        self.assertEqual(stopped.returncode, 0, stopped.stdout)
+        self.assertIn("Stopped.", stopped.stdout)
+        self.assertFalse(app_launcher.port_open(self.port))
 
     def test_foreign_process_on_the_port_is_never_reused(self):
         foreign = HTTPServer(("127.0.0.1", 0), ForeignHandler)
@@ -253,6 +269,50 @@ class ShutdownEndpointTests(unittest.TestCase):
         self.post(f"/api/app/v1/jobs/{job['id']}/stop")
         self.assertTrue(wait_for(lambda: self.runtime.status()["state"] in TERMINAL, timeout=10))
         accepted = self.post("/api/app/v1/shutdown")
+        self.assertEqual(accepted.status_code, 202)
+        stop.assert_called_once_with()
+
+
+class ShutdownDuringBackgroundJobTests(unittest.TestCase):
+    def test_shutdown_is_refused_while_an_analysis_runs_then_accepted(self):
+        temp = tempfile.TemporaryDirectory(prefix="t10-shutdown-bg-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        hold = root / "hold"
+        holding = patch.dict(os.environ, {app_analysis.TEST_HOLD_ENV: str(hold)})
+        holding.start()
+        self.addCleanup(holding.stop)
+        runtime = RecordingRuntime(root / "data", udp_port=free_port(), connection_timeout=5)
+        self.addCleanup(runtime.close)
+        app = create_app(runtime)
+        app.extensions["request_shutdown"] = stop = Mock()
+        client = app.test_client()
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": app.extensions["app_instance"]["csrf_token"]}
+        write_laps(runtime.captures / "monza-hotlap.f1cap")
+        capture_id = client.get("/api/app/v1/captures").json["data"]["captures"][0]["id"]
+
+        def run(action):
+            job = client.post(f"/api/app/v1/captures/{capture_id}/{action}", headers=headers,
+                              json={"request_id": uuid.uuid4().hex}).json["data"]["job"]
+            return job
+
+        def finished(job):
+            return wait_for(lambda: (now := client.get(f"/api/app/v1/jobs/{job['id']}").json["data"]["job"])
+                            and now["state"] in TERMINAL and now, timeout=30)
+
+        self.assertEqual(finished(run("verify"))["state"], "completed")
+        hold.touch()
+        job = run("analyze")
+        self.assertIsNotNone(runtime.background_status())
+        self.assertIsNone(runtime.status())  # No recording kind is active: only the background branch refuses.
+        refused = client.post("/api/app/v1/shutdown", headers=headers, json={})
+        self.assertEqual(refused.status_code, 409)
+        self.assertIn("Stop or cancel it first", refused.json["error"]["message"])
+        stop.assert_not_called()
+        hold.unlink()
+        self.assertEqual(finished(job)["state"], "ready")
+        self.assertTrue(wait_for(lambda: runtime.background_status() is None, timeout=10))
+        accepted = client.post("/api/app/v1/shutdown", headers=headers, json={})
         self.assertEqual(accepted.status_code, 202)
         stop.assert_called_once_with()
 

@@ -27,6 +27,9 @@ LOG_LIMIT = 1024 * 1024
 REQUIRED = (("flask", "Flask"), ("f1", "f1-packets"))
 SOURCE = Path(__file__).resolve().parent.parent  # .../src when run from a checkout
 
+# Loopback only: never send these requests (or the run's CSRF token) through a configured proxy.
+LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 EXIT_OK, EXIT_FAILED, EXIT_PORT, EXIT_SETUP = 0, 1, 2, 3
 
 
@@ -53,7 +56,7 @@ def http_json(url: str, *, method: str = "GET", headers: dict | None = None, tim
     request = urllib.request.Request(url, data=data, method=method, headers={
         "Accept": "application/json", **({"Content-Type": "application/json"} if data else {}), **(headers or {})})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as answer:
+        with LOOPBACK.open(request, timeout=timeout) as answer:
             status, body = answer.status, answer.read(65536)
     except urllib.error.HTTPError as error:
         status, body = error.code, error.read(65536)
