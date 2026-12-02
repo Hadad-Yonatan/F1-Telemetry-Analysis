@@ -5,7 +5,7 @@
   <h2 id="findings-heading">Where time was lost</h2>
   <p class="fine findings-intro">Loss regions are stretches of the lap where the compared lap fell further behind the reference, largest loss first. They describe what the telemetry shows, not why. Braking events and lap consistency are under <a href="#workspace-evidence">Deeper evidence</a>, below the report.</p>
   {%- if any_regions and not navigable %}
-  <p class="fine" id="findings-no-links">This result’s report was made before chart links existed, so use the report’s own Loss regions list to zoom the charts. Analysing these laps again adds the links.</p>
+  <p class="fine" id="findings-no-links">Chart links appear on results created after this update; choosing a different lap selection creates one. Meanwhile, use the report’s own Loss regions list to zoom the charts.</p>
   {%- endif %}
   {%- for comparison in findings.comparisons %}
   <section class="findings-lap" data-comparison-lap="{{ comparison.lap }}" aria-labelledby="findings-lap-{{ comparison.lap }}">

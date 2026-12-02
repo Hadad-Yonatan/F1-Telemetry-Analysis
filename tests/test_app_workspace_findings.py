@@ -266,7 +266,11 @@ class WorkspaceFindingsTests(WorkspaceCase):
             response = self.client.get(f"/workspace/{bundle_id}")
         page = Tree(response.text).root
         self.assertEqual(page.all("a", data_chart_link=True), [])
-        self.assertIn("made before chart links existed", page.one("p", id="findings-no-links").text)
+        # Re-analysing the same laps reuses the same verified result, so the page never promises that.
+        self.assertEqual(page.one("p", id="findings-no-links").text,
+                         "Chart links appear on results created after this update; choosing a different lap selection "
+                         "creates one. Meanwhile, use the report’s own Loss regions list to zoom the charts.")
+        self.assertNotIn("again", page.one("p", id="findings-no-links").text)
         # The regions themselves are still listed with their values.
         self.assertTrue(page.all("li", data_region_index=True))
 

@@ -61,10 +61,15 @@ on `hashchange`, switches comparison, zooms to the same range as its own region
 buttons, and clears the fragment so the link can be used again.
 `workspace.js` replaces only the frame's URL fragment (no reload, no history
 entry) and moves focus to the frame; without it the plain link still works.
-This is a one-way URL fragment, not a message channel: the page never scripts
-the frame and the frame cannot reach the page. Reports generated before this
-feature carry no `f1-report-navigation` marker; their workspace lists regions
-without links and says the laps can be analysed again to add them.
+This is a one-way URL fragment, not a message channel. The page's only action
+on the frame is that navigation (`contentWindow.location.replace`, which
+browsers allow across origins); it never reads or scripts the frame's document,
+and the frame cannot reach the page. Reports generated before this feature
+carry no `f1-report-navigation` marker; their workspace lists regions without
+links and points to the report's own Loss regions list. Re-running the same
+analysis does not add links: the app reuses the existing verified result (same
+bundle ID), so links appear only on results created after this update, such as
+a different lap selection.
 
 ## Isolation
 
