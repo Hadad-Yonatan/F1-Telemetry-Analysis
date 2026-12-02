@@ -1,17 +1,38 @@
 "use strict";
 (() => {
   const get = (id) => document.getElementById(id);
-  const terminal = new Set(["saved", "completed", "cancelled", "timed_out", "buffer_full", "error", "interrupted"]);
-  const labels = {waiting: "Waiting for telemetry", connected: "Connection verified; preparing recording", recording: "Recording", stopping: "Stopping safely", saved: "Recording saved", completed: "Last connection check passed", cancelled: "Cancelled", timed_out: "Connection timed out", buffer_full: "Connection buffer full", error: "Operation failed", interrupted: "Previous operation interrupted"};
+  const {labels, format, isActive, subscribe} = window.appStatus;
   let job = null;
   let sending = false;
   let available = false;
   let wasUnavailable = false;
   function controls() {
-    const active = job && !terminal.has(job.state);
+    const active = isActive(job);
     get("probe").disabled = !available || sending || active;
     get("record").disabled = !available || sending || active;
     get("stop").disabled = !available || sending || !active || job.state === "stopping";
+  }
+  function plate() {
+    const board = get("record-board");
+    const active = isActive(job);
+    const stale = active && job.state === "recording" && job.receiving_stale;
+    board.dataset.state = !available ? "unreachable" : job ? job.state : "idle";
+    board.dataset.kind = job ? job.kind : "";
+    board.toggleAttribute("data-stale", Boolean(stale));
+    const element = get("record-plate");
+    if (!available) element.textContent = "Offline";
+    else if (!job) element.textContent = "Ready";
+    else if (active && job.kind === "record") {
+      element.textContent = "Rec";
+      const dot = document.createElement("span");
+      dot.className = "rec-dot";
+      dot.setAttribute("aria-hidden", "true");
+      element.prepend(dot);
+    }
+    else if (active) element.textContent = "Check";
+    else if (job.state === "saved") element.textContent = "Saved";
+    else if (job.state === "completed") element.textContent = "Passed";
+    else element.textContent = {timed_out: "Timed out", cancelled: "Cancelled", interrupted: "Interrupted"}[job.state] || "Failed";
   }
   function show(value) {
     job = value;
@@ -20,12 +41,14 @@
     get("traffic").textContent = job && job.state === "recording" ? (job.receiving_stale ? "No recent telemetry. Recording remains open; you can stop safely." : "Receiving telemetry") : "";
     get("counts").hidden = !job;
     if (job) {
-      get("elapsed").textContent = `${job.elapsed_seconds.toFixed(1)} s`;
-      get("packets").textContent = String(job.packets_received);
-      get("records").textContent = String(job.records_written);
-      get("bytes").textContent = String(job.payload_bytes);
-      get("filename").textContent = job.state === "saved" ? job.filename : "Not saved yet";
+      get("elapsed").textContent = format.duration(job.elapsed_seconds);
+      get("packets").textContent = format.count(job.packets_received);
+      get("records").textContent = format.count(job.records_written);
+      get("bytes").textContent = format.bytes(job.payload_bytes);
+      get("bytes").title = `${format.count(job.payload_bytes)} bytes`;
+      get("filename").textContent = job.state === "saved" ? job.filename : job.kind === "probe" ? "Connection checks never save a file" : "Not saved yet";
     }
+    plate();
     controls();
   }
   async function read(response) {
@@ -33,22 +56,20 @@
     if (!response.ok) throw new Error(value.error ? value.error.message : "The local app could not complete this request.");
     return value.data;
   }
-  async function poll() {
-    try {
-      const data = await read(await fetch("/api/app/v1/status", {cache: "no-store"}));
+  subscribe(({reachable, job: value}) => {
+    if (reachable) {
       available = true;
       if (wasUnavailable) get("request-error").textContent = "";
       wasUnavailable = false;
-      show(data.job);
-    } catch (error) {
+      show(value);
+    } else {
       available = false;
       wasUnavailable = true;
       get("request-error").textContent = "Cannot reach the local app. A recording may still be running. Reopen the app to check; this page cannot confirm it stopped.";
+      plate();
       controls();
-    } finally {
-      setTimeout(poll, 1000);
     }
-  }
+  });
   async function action(path, body) {
     sending = true;
     controls();
@@ -70,5 +91,4 @@
     get(kind).addEventListener("click", () => action(`/api/app/v1/${kind}`, {request_id: crypto.randomUUID().replaceAll("-", "")}));
   }
   get("stop").addEventListener("click", () => action(`/api/app/v1/jobs/${job.id}/stop`, {}));
-  poll();
 })();

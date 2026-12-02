@@ -3,13 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Telemetry history{% endblock %}</title>
+  <title>{% block title %}Sessions · F1 25 Telemetry{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='library.css') }}">
 </head>
-<body>
-  <header class="shell"><a href="{{ url_for('sessions') }}">Telemetry history</a>
-    <a href="{{ url_for('experiments') }}">Setup experiments</a></header>
-  <main class="shell">{% block content %}{% endblock %}</main>
-  <footer class="shell">Index: <code>{{ database_path }}</code></footer>
+{%- set endpoint = request.endpoint or '' %}
+{%- if endpoint == 'recording_page' %}{% set section = 'record' %}
+{%- elif endpoint == 'analysis_page' %}{% set section = 'analysis' %}
+{%- elif endpoint in ('settings_page', 'experiments', 'experiment_detail') %}{% set section = 'settings' %}
+{%- elif endpoint %}{% set section = 'sessions' %}
+{%- else %}{% set section = '' %}{% endif %}
+<body data-section="{{ section }}">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="shell masthead__row">
+      <a class="brand" href="{{ url_for('recording_page') if app_shell else url_for('sessions') }}"><span class="brand__mark" aria-hidden="true"></span>F1&nbsp;25 Telemetry</a>
+      <nav class="primary-nav" aria-label="Primary">
+        <ul>
+        {%- if app_shell %}
+          <li><a href="{{ url_for('recording_page') }}"{% if section == 'record' %} aria-current="page"{% endif %}>Record</a></li>
+        {%- endif %}
+          <li><a href="{{ url_for('sessions') }}"{% if section == 'sessions' %} aria-current="page"{% endif %}>Sessions</a></li>
+        {%- if app_shell %}
+          <li><a href="{{ url_for('analysis_page') }}"{% if section == 'analysis' %} aria-current="page"{% endif %}>Analysis</a></li>
+          <li><a href="{{ url_for('settings_page') }}"{% if section == 'settings' %} aria-current="page"{% endif %}>Settings</a></li>
+        {%- else %}
+          <li><a href="{{ url_for('experiments') }}"{% if section == 'settings' %} aria-current="page"{% endif %}>Setup experiments</a></li>
+        {%- endif %}
+        </ul>
+      </nav>
+    </div>
+  </header>
+  {%- if app_shell and section != 'record' %}{% include "status_board.html" %}{% endif %}
+  <main id="main" class="shell page" tabindex="-1">{% block content %}{% endblock %}</main>
+  {%- if not app_shell %}
+  <footer class="shell site-footer">Index: <code>{{ database_path }}</code></footer>
+  {%- endif %}
+  {%- if app_shell %}
+  <script src="{{ url_for('static', filename='status.js') }}" defer></script>
+  {%- endif %}
+  {% block scripts %}{% endblock %}
 </body>
 </html>

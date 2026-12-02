@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% set item = session.summary %}
-{% block title %}Session · Telemetry history{% endblock %}
+{% block title %}{{ item.track_name or ('Track ' ~ item.track_id) }} · Sessions · F1 25 Telemetry{% endblock %}
 {% block content %}
-<h1>{{ item.track_name or ('Track ' ~ item.track_id) }}</h1>
-<dl class="facts">
+<h1 class="session-title">{{ item.track_name or ('Track ' ~ item.track_id) }}</h1>
+<dl class="facts facts--summary">
   <div><dt>Session UID</dt><dd>{{ item.session_uid }}</dd></div>
   <div><dt>Capture</dt><dd>{{ item.capture_basename }}</dd></div>
   <div><dt>Mode</dt><dd>{{ item.mode or 'Unavailable' }}</dd></div>

@@ -34,7 +34,7 @@ _MIME_TYPES = {
     ".md": "text/plain; charset=utf-8",
     ".svg": "image/svg+xml",
 }
-_PAGE_CSP = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+_PAGE_CSP = "default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 _ARTIFACT_CSP = (
     "sandbox allow-scripts allow-downloads; default-src 'none'; connect-src 'none'; "
     "script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; "

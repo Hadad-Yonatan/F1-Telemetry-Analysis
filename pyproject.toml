@@ -43,4 +43,6 @@ f1_telemetry = [
     "library_templates/*.html",
     "library_assets/*.css",
     "library_assets/*.js",
+    "library_assets/fonts/*.txt",
+    "library_assets/fonts/*.woff2",
 ]

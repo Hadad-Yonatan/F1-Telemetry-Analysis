@@ -35,7 +35,10 @@ class LocalAppTests(unittest.TestCase):
         asset.close()
         self.assertEqual(self.client.get("/sessions").status_code, 200)
         self.assertEqual(self.client.get("/api/v1/sessions").status_code, 200)
-        self.assertNotIn("script-src 'self'", self.client.get("/sessions").headers["Content-Security-Policy"])
+        # Full-app pages run same-origin status polling; route policies are in test_app_shell.
+        sessions_policy = self.client.get("/sessions").headers["Content-Security-Policy"]
+        self.assertIn("script-src 'self'", sessions_policy)
+        self.assertNotIn("unsafe-inline", sessions_policy)
 
     def test_every_mutation_requires_exact_origin_and_instance_token(self):
         for path in ("/api/app/v1/probe", "/api/app/v1/record", f"/api/app/v1/jobs/{uuid.uuid4().hex}/stop"):
