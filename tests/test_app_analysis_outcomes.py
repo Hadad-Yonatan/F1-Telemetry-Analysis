@@ -3,6 +3,7 @@
 import os
 import unittest
 from importlib.util import find_spec
+from unittest.mock import patch
 
 from f1_telemetry import app_analysis
 from f1_telemetry.app_inventory import CaptureInventory
@@ -52,7 +53,8 @@ class LastingOutcomeTests(unittest.TestCase):
         capture_id = self.no_telemetry()
         self.finished(self.started(capture_id)["id"])
         state = self.capture_state(capture_id)
-        self.assertTrue(state.startswith("rejected:no_lap_telemetry:"), state)
+        version = app_analysis._algorithm_version()
+        self.assertTrue(state.startswith(f"rejected:{version}:no_lap_telemetry:"), state)
         # A different verified file under the same registry row is not labelled by an old reason.
         row = {"analysis_state": state, "sha256": "0" * 64, "status": "verified", "support": "time_trial",
                "state": "saved", "id": capture_id, "basename": "empty.f1cap", "display_name": None,
@@ -60,6 +62,24 @@ class LastingOutcomeTests(unittest.TestCase):
                "track_length_m": None, "records": 1, "verified_at": 1.0, "reason": None}
         item = CaptureInventory._describe(row, None, False, False, {})
         self.assertEqual((item["analysis"], item["can_analyse"]), ("unanalysed", True))
+
+    def test_reason_is_tied_to_the_engine_version(self):
+        capture_id = self.no_telemetry()
+        self.finished(self.started(capture_id)["id"])
+        state = self.capture_state(capture_id)
+        item = self.items()["empty.f1cap"]
+        self.assertEqual((item["analysis"], item["can_analyse"]), ("no_laps", False))
+        # After an engine version change the old refusal no longer applies: analysable again.
+        with patch.object(app_analysis, "_algorithm_version", return_value="9.9.9"):
+            item = self.items()["empty.f1cap"]
+            self.assertEqual((item["analysis"], item["analysis_note"], item["can_analyse"]),
+                             ("unanalysed", None, True))
+            self.assertIsNone(app_analysis.rejection(state, state.rsplit(":", 1)[1]))
+        # The earlier three-part format (no engine version) and malformed values are not lasting.
+        digest = state.rsplit(":", 1)[1]
+        for stale in (f"rejected:no_lap_telemetry:{digest}", "rejected", "rejected:::", f"{state}:extra"):
+            self.assertIsNone(app_analysis.rejection(stale, digest), stale)
+        self.assertIsNotNone(app_analysis.rejection(state, digest))
 
     def test_known_refusals_are_classified_and_unknown_ones_stay_retryable(self):
         lasting = {
@@ -84,7 +104,6 @@ class LastingOutcomeTests(unittest.TestCase):
     def test_genuine_failures_stay_retryable(self):
         write_time_trial(self.runtime.captures / "tt.f1cap")
         capture_id = self.verified("tt.f1cap")
-        from unittest.mock import patch
         with patch.object(app_analysis, "_verified", side_effect=ValueError("broken")):
             final = self.finished(self.started(capture_id)["id"])
         self.assertEqual(final["state"], "failed")

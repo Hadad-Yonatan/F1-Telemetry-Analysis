@@ -72,10 +72,10 @@ class Rejection(NamedTuple):
     message: str  # The full explanation.
 
 
-# Engine refusals that analysing again can never change. A first analysis that ends in one is
-# a lasting outcome of the recording's verified bytes, persisted as ``rejected:<code>:<sha256>``
-# in captures.analysis_state, never offered for retry. Any other refusal or failure stays a
-# retryable "failed" analysis.
+# Engine refusals that analysing again with the same engine can never change. A first analysis
+# that ends in one is a lasting outcome of the recording's verified bytes and the engine version,
+# persisted as ``rejected:<algorithm version>:<code>:<sha256>`` in captures.analysis_state and
+# never offered for retry. Any other refusal or failure stays a retryable "failed" analysis.
 REJECTIONS = {
     "no_lap_telemetry": Rejection(
         r"capture has no normalized player samples", "no_laps", "No lap telemetry recorded",
@@ -115,22 +115,27 @@ def rejection_code(detail: str) -> str | None:
 
 
 def rejected_state(code: str, digest: str) -> str:
-    return f"{REJECTED_PREFIX}:{code}:{digest}"
+    return f"{REJECTED_PREFIX}:{_algorithm_version()}:{code}:{digest}"
 
 
 def rejection(analysis_state, digest) -> Rejection | None:
-    """The lasting refusal recorded for these verified bytes, if any.
+    """The lasting refusal recorded for these verified bytes and this engine, if any.
 
     A refusal recorded for other bytes (the file changed and was verified
-    again) no longer applies.
+    again) or by another engine version (or in an older format) no longer
+    applies, so the recording can be analysed again.
     """
     if not isinstance(analysis_state, str) or not digest:
         return None
-    prefix, _, rest = analysis_state.partition(":")
-    code, _, recorded = rest.partition(":")
-    if prefix != REJECTED_PREFIX or recorded != digest:
+    parts = analysis_state.split(":")
+    if len(parts) != 4:
+        return None
+    prefix, version, code, recorded = parts
+    if prefix != REJECTED_PREFIX or recorded != digest or version != _algorithm_version():
         return None
     return REJECTIONS.get(code)
+
+
 CHANGED = "The recording changed since it was verified. Verify it again, then analyse."
 QUARANTINE_PREFIX = ".quarantine-"
 # The engine's lap exclusion reasons in plain words; unknown reasons are shown as given.

@@ -215,13 +215,15 @@ telemetry, no lap history, no two laps in the same conditions, no player
 session, not a Time Trial, an incomplete lap trace, lap timing that doesn't
 match telemetry) can never change on retry, because the verified bytes and
 engine are fixed. A first analysis that ends in one is a lasting outcome:
-`captures.analysis_state` stores `rejected:<code>:<capture sha256>` (no schema
-change), the job ends `no_laps` (lap-related codes) or `failed` with the full
+`captures.analysis_state` stores
+`rejected:<algorithm version>:<code>:<capture sha256>` (no schema change), the job ends `no_laps` (lap-related codes) or `failed` with the full
 reason, and Sessions shows "No comparable laps" or "Not analysable" with the
 short reason as `analysis_note`, `can_analyse` false and no retry button. A new
 first analysis of the same bytes, and the lap selection API, answer 409 with
-that reason. The outcome is tied to the digest: if the file changes and is
-verified again, it no longer applies. Any other refusal, a crash, or an I/O
+that reason. The outcome is tied to the digest and the engine: if the file
+changes and is verified again, or the analysis algorithm version changes (or
+the stored value has another format), it no longer applies and the recording
+can be analysed again. Any other refusal, a crash, or an I/O
 fault stays a retryable `failed` analysis ("Analyse again").
 
 On startup the server reconciles analysis jobs once, holding the operation
