@@ -95,4 +95,10 @@ without HTTP file links. Symlinks are refused and a file that changed after impo
 unavailable until the source is restored or the library rebuilt. Standalone
 HTML reports open in a sandboxed frame without same-origin access. The history
 page restricts report frame navigation to the local origin. Direct HTML and
-SVG artifact requests download the files.
+SVG artifact requests download the files, except the view of the verified
+report, `report.html?embed=1`: it renders inline (still under the sandbox CSP,
+in an opaque origin) when fetch metadata, if sent, says it is a frame or
+document requested from this origin or typed by the user. The synthetic demo's
+`/demo/artifacts/...` route follows the same rule. In the local app a malformed
+result ID on a `/sessions/<id>` page is "not found" (404), like the workspace
+and analysis pages; the JSON API keeps its 400.

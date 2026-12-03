@@ -84,6 +84,15 @@ def create_app(runtime: RecordingRuntime):
     app = create_library_app(runtime.library_database, sessions_path="/sessions")
     app.config["MAX_CONTENT_LENGTH"] = 1024
     app.extensions["recording_runtime"] = runtime
+    # A malformed result ID on the session page is "not found", like the workspace and
+    # analysis pages (the shared library view answers 400 for its JSON API).
+    library_session_page = app.view_functions["session_page"]
+
+    def session_page(bundle_id):
+        if _DIGEST.fullmatch(bundle_id) is None:
+            abort(404)
+        return library_session_page(bundle_id)
+    app.view_functions["session_page"] = session_page
     inventory = CaptureInventory(runtime)
     analysis = CaptureAnalysis(runtime, inventory)
     token = secrets.token_urlsafe(32)
@@ -238,7 +247,7 @@ def create_app(runtime: RecordingRuntime):
         times = {lap.number: lap.official_lap_time_ms for lap in service.list_laps(bundle_id)}
         comparisons = service.list_comparisons(bundle_id)
         reference = comparisons[0]["reference_lap"] if comparisons else None
-        laps = [{"number": item["comparison_lap"], "delta": f"{item['official_delta_s']:+.3f} s",
+        laps = [{"number": item["comparison_lap"], "delta": seconds(item["official_delta_s"], signed=True),
                  "sectors": [seconds(value, signed=True) or "Unavailable" for value in item.get("sector_deltas_s") or ()],
                  "time": format_lap_time(times[item["comparison_lap"]]) if times.get(item["comparison_lap"]) else None}
                 for item in comparisons]
@@ -457,10 +466,12 @@ def register_demo(app, runtime: RecordingRuntime, *, token, run, body, response,
             abort(404)
         result = app.response_class(_artifact_bytes(entry, name), content_type=mime_type)
         result.headers["Content-Security-Policy"] = _ARTIFACT_CSP
-        # The same rule as real results: only the verified report, framed by this app, renders inline.
+        # The same rule as real results (library_web ``artifact``): the verified report renders
+        # inline with ?embed=1 in the frame, its own tab or typed in; the CSP sandbox keeps it in an
+        # opaque origin. Fetch metadata, when sent, must be this origin (or the user).
         inline_report = (name == "report.html" and request.args.get("embed") == "1"
-                         and request.headers.get("Sec-Fetch-Dest") == "iframe"
-                         and request.headers.get("Sec-Fetch-Site") == "same-origin")
+                         and request.headers.get("Sec-Fetch-Dest", "document") in ("iframe", "document")
+                         and request.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none"))
         if name.endswith((".html", ".svg")) and not inline_report:
             download = "synthetic-demo-report.html" if name == "report.html" else f"synthetic-demo-{name}"
             result.headers["Content-Disposition"] = f'attachment; filename="{download}"'

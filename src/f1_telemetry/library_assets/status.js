@@ -26,12 +26,17 @@
     },
     label: (job) => labels[job.state] || "Unknown state",
   };
-  // Background work (verification, analysis, index rebuild) shares the one operation
-  // lease with recording. Words and cancel places match Sessions, Settings and the lap page.
+  // Background work (verification, analysis, index rebuild, demo, cache clearing) shares the one
+  // operation lease with recording. Cancel places match where a Cancel button really exists;
+  // unknown kinds name none.
   const busyCopy = {
     verify: {plate: "Verify", verb: "Verifying", subject: "a recording", cancel: "Cancel it in Sessions."},
     analyze: {plate: "Analyse", verb: "Analysing", subject: "a recording", cancel: "Cancel it in Sessions or on its lap selection page."},
     rebuild_index: {plate: "Index", verb: "Rebuilding", subject: "the session index", cancel: "Cancel it in Sessions or Settings."},
+    demo: {plate: "Demo", verb: "Building", subject: "the synthetic demo", cancel: "Cancel it in Sessions or on the Demo page."},
+    "demo-reset": {plate: "Demo", verb: "Removing", subject: "the synthetic demo data", cancel: "It can’t be cancelled."},
+    clear_cache: {plate: "Cache", verb: "Clearing", subject: "the analysis cache", cancel: "It was started in Settings and can’t be cancelled.",
+                  link: {href: "/settings", text: "Open Settings"}},
   };
   // {plate, label, reason} for running background work or recovery, else null.
   function describeBusy(busy) {
@@ -42,11 +47,12 @@
     }
     const operation = busy.operation;
     if (!operation || terminal.has(operation.state)) return null;
-    const copy = busyCopy[operation.kind] || {plate: "Busy", verb: "Working on", subject: "another operation", cancel: "Cancel it in Sessions."};
+    const copy = busyCopy[operation.kind] || {plate: "Busy", verb: "Working on", subject: "another operation", cancel: ""};
     const verb = operation.state === "stopping" ? "Cancelling" : operation.state === "finishing" ? "Finishing" : copy.verb;
     const wait = "Recording and connection checks are unavailable until it finishes.";
     const how = operation.state === "stopping" ? "It is being cancelled." : operation.state === "finishing" ? "Its result is being saved and can no longer be cancelled." : copy.cancel;
-    return {kind: String(operation.kind), plate: copy.plate, label: `${verb} ${copy.subject}`, elapsed: operation.elapsed_seconds, reason: `${wait} ${how}`};
+    return {kind: String(operation.kind), plate: copy.plate, label: `${verb} ${copy.subject}`, elapsed: operation.elapsed_seconds, reason: how ? `${wait} ${how}` : wait,
+            link: copy.link || {href: "/sessions", text: "Open Sessions"}};
   }
   const listeners = [];
   let last = {reachable: true, job: undefined};
@@ -124,8 +130,8 @@
           shown.textContent = shown.hidden ? "" : format.duration(busy.elapsed);
         }
         text("board-meta", busy.reason);
-        text("board-link", "Open Sessions");
-        if (link) link.setAttribute("href", "/sessions");
+        text("board-link", busy.link ? busy.link.text : "Open Sessions");
+        if (link) link.setAttribute("href", busy.link ? busy.link.href : "/sessions");
         const transition = `busy:${busy.label}`;
         if (announced !== null && transition !== announced) text("board-live", `${busy.label}.`);
         announced = transition;

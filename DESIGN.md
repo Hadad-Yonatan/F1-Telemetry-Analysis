@@ -33,6 +33,7 @@ Mode: Operate. Scanability, consistent states and honest data outrank expression
 | waiting / connected / stopping / probe | outline, primary ink | live tint (recording) |
 | recording, receiving | filled `--live`, white text, pulsing dot | `--live` 2px |
 | recording, stale (>3 s silence) | still `● Rec` | `--attention` 2px; traffic line in attention ink |
+| busy (verify, analysis, index rebuild, demo, cache clearing holds the lease) | outline, primary ink; the work's own word (`Verify`, `Analyse`, `Index`, `Demo`, `Cache`, else `Busy`) | neutral line; the reason names only real cancel places |
 | saved / completed | filled `--done` | muted done |
 | timed out / interrupted / cancelled / unreachable | filled `--attention` | `--attention` |
 | error / buffer full | filled `--live` | `--live` |

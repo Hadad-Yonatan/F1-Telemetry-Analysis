@@ -9,7 +9,9 @@ shell, file or upload input from HTTP.
 
 - Default `20777`. Only JSON integers from 1 to 65535 are accepted; anything
   else (text, numeric strings, floats, booleans, 0, 65536, negatives) returns
-  HTTP 400 and the previous value is kept.
+  HTTP 400 and the previous value is kept. The Settings page applies the same
+  rule before sending (digits only, 1 to 65535) and explains an invalid entry
+  without a request; the server stays the authority.
 - `POST /api/app/v1/settings/udp-port` with `{"udp_port": <int>}`, behind the
   same Host, Origin and per-instance CSRF checks as every other mutation.
 - Saved atomically to `data/app/settings.json`
@@ -21,7 +23,9 @@ shell, file or upload input from HTTP.
 - Changing the port is allowed while another operation runs, because it never
   affects that operation.
 - At startup, `--udp-port N` overrides the saved value for that run only and is
-  never written. Without the option, the saved value is used. If
+  never written. Saving a port on the Settings page during such a run switches
+  this run to it at once and writes it, so later starts use it unless they are
+  given the option again. Without the option, the saved value is used. If
   `settings.json` is unreadable or unsupported, the app uses 20777 and the
   Settings page says so. A symlinked settings file stops startup, as any other
   symlinked managed path does.
