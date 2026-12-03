@@ -87,8 +87,13 @@ def region_label(region, track):
     return _metre_label(region)
 
 
+def distance_range(region):
+    """A loss region's lap-distance range in whole metres (display only; the bundle keeps its values)."""
+    return f"{region['start_distance_m']:.0f}–{region['end_distance_m']:.0f} m"
+
+
 def _metre_label(region):
-    return f"Sector {region['sector']}, {region['start_distance_m']:.3f}–{region['end_distance_m']:.3f} m"
+    return f"Sector {region['sector']}, {distance_range(region)}"
 
 
 def _missing(reason):
@@ -116,7 +121,7 @@ def _region(index, region, track, chart_link):
         # A corner name needs the distance beside it; a metre label already is the distance.
         "named": label != _metre_label(region),
         "sector": region["sector"],
-        "range": f"{region['start_distance_m']:.3f}–{region['end_distance_m']:.3f} m",
+        "range": distance_range(region),
         "loss": seconds(region["time_loss_s"], True),
         "loss_s": region["time_loss_s"],
         "observations": list(evidence.get("labels") or ()),

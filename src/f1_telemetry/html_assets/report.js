@@ -643,9 +643,19 @@
       selectComparison(lap);
     }
     showRegion(index);
-    document.getElementById("charts-heading").scrollIntoView({ block: "start" });
     // Clear the fragment so the same link works again after the view changes.
-    window.location.replace("#");
+    // Clear first: an empty fragment scrolls to the top, so the scroll comes after.
+    clearFragment();
+    document.getElementById("charts-heading").scrollIntoView({ block: "start" });
+  }
+  function clearFragment() {
+    try {
+      // No scroll, no hashchange, no history entry.
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (error) {
+      // A sandboxed document may refuse to rewrite its URL; "#" matches no region.
+      window.location.replace("#");
+    }
   }
   window.addEventListener("hashchange", showFragment);
 

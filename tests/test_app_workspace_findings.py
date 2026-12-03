@@ -13,7 +13,7 @@ from f1_telemetry.app_workspace import findings
 from tests.test_app_workspace import WorkspaceCase
 
 FRAGMENT = re.compile(r"^/artifacts/[0-9a-f]{64}/report\.html\?embed=1#comparison=(\d+)&region=(\d+)$")
-METRES = re.compile(r"^Sector [123], \d+\.\d{3}–\d+\.\d{3} m$")
+METRES = re.compile(r"^Sector [123], \d+–\d+ m$")
 
 
 class Node:
@@ -113,8 +113,8 @@ class WorkspaceFindingsTests(WorkspaceCase):
                 self.assertEqual(item.one("span", data_loss=True).text, f"{region['time_loss_s']:+.3f} s")
                 label = item.one("span", **{"class": "findings-region__label"}).text
                 self.assertRegex(label, METRES)
-                self.assertEqual(label, f"Sector {region['sector']}, {region['start_distance_m']:.3f}–"
-                                        f"{region['end_distance_m']:.3f} m")
+                self.assertEqual(label, f"Sector {region['sector']}, {region['start_distance_m']:.0f}–"
+                                        f"{region['end_distance_m']:.0f} m")
                 link = item.one("a", data_chart_link=True)
                 self.assertEqual(link.attrs["target"], "workspace-report")
                 self.assertEqual(FRAGMENT.match(link.attrs["href"]).groups(), (str(lap), str(index)))
@@ -217,7 +217,7 @@ class WorkspaceFindingsTests(WorkspaceCase):
                 # The same label the report and text summary use for this corner complex.
                 self.assertEqual(item.one("span", **{"class": "findings-region__label"}).text, "Test Chicane (T1-T2)")
                 self.assertEqual(item.one("span", data_range=True).text,
-                                 f"{region['start_distance_m']:.3f}–{region['end_distance_m']:.3f} m")
+                                 f"{region['start_distance_m']:.0f}–{region['end_distance_m']:.0f} m")
         consistency = json.loads((bundle / "consistency.json").read_text())
         section = page.one("details", id="consistency")
         for corner in consistency["corners"]:
@@ -304,6 +304,17 @@ class FindingsViewModelTests(unittest.TestCase):
         self.assertEqual(result["comparisons"][0]["events"]["missing"],
                          "Driving events are not available because this result has no driving-event data.")
         self.assertEqual(result["consistency"]["missing"], "No consistency summary: this result has no consistency data.")
+
+    def test_region_distances_read_in_whole_metres_without_changing_values(self):
+        region = dict(self.region(0.25, 1825.0), end_distance_m=2100.0)
+        odd = dict(self.region(0.125, 400.4), end_distance_m=525.6)
+        comparison = {"comparison_lap": 4, "reference_lap": 2, "official_delta_s": 0.6, "sector_deltas_s": [],
+                      "loss_regions": [region, odd], "driving_events": None}
+        regions = findings([comparison], None, None, lambda lap, index: None)["comparisons"][0]["regions"]
+        self.assertEqual([item["label"] for item in regions], ["Sector 1, 1825–2100 m", "Sector 1, 400–526 m"])
+        self.assertEqual([item["range"] for item in regions], ["1825–2100 m", "400–526 m"])
+        self.assertEqual([item["loss"] for item in regions], ["+0.250 s", "+0.125 s"])
+        self.assertEqual((odd["start_distance_m"], odd["end_distance_m"]), (400.4, 525.6))
 
     def test_unknown_reasons_are_quoted_not_guessed(self):
         result = findings([], {"status": "unavailable", "reason": "future_reason", "laps": []}, None, lambda *_: None)

@@ -354,11 +354,13 @@ def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
             abort(404)
         response = Response(_artifact_bytes(entry, name), content_type=mime_type)
         response.headers["Content-Security-Policy"] = _ARTIFACT_CSP
-        # Executable artifacts are downloads except for the verified report frame.
+        # Executable artifacts are downloads except for viewing the verified report (?embed=1):
+        # in the frame, opened in its own tab or typed in. The artifact CSP sandbox keeps it in an
+        # opaque origin either way. Fetch metadata, when sent, must be this origin (or the user).
         inline_report = (
             name == "report.html" and request.args.get("embed") == "1"
-            and request.headers.get("Sec-Fetch-Dest") == "iframe"
-            and request.headers.get("Sec-Fetch-Site") == "same-origin"
+            and request.headers.get("Sec-Fetch-Dest", "document") in ("iframe", "document")
+            and request.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none")
         )
         if name.endswith((".html", ".svg")) and not inline_report:
             response.headers["Content-Disposition"] = f'attachment; filename="{name}"'
