@@ -107,6 +107,23 @@ descriptor/path device, inode, size, mtime and ctime are compared at the end,
 and the directory path is reopened without symlinks to reject substitution.
 These checks describe the scan interval; later use must revalidate identity.
 
+## Browser registry listing
+
+`app_inventory.CaptureInventory.list()` registers newly discovered files with a
+random opaque ID. Registration is idempotent under concurrency: two listings
+(two tabs, or status polling and Sessions) may both see a new file as unknown,
+so the insert is `ON CONFLICT(basename) DO NOTHING` and the rows are re-read in
+the same transaction. The first committed row wins and every caller returns its
+ID; the schema is unchanged.
+
+Each recording's analysis results carry the stored reference and compared laps
+from the library index (`reference_lap`, `comparison_laps`, `label`, e.g.
+"Reference lap 3 · laps 1, 6"; `null` laps when a result has no single
+reference). Sessions shows that label as the visible link text when a recording
+has several results, and the analysed-sessions list shows it under each row's
+track and counts results and recordings separately when they differ. These are
+display-only reads; nothing is recomputed.
+
 ## Caller-owned record streams
 
 `capture_format.iter_capture_records(file, *, allow_truncated_tail=False)`
