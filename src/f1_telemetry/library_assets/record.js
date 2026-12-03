@@ -3,13 +3,16 @@
   const get = (id) => document.getElementById(id);
   const {labels, format, isActive, subscribe} = window.appStatus;
   let job = null;
+  // Running background work (verify, analysis, index rebuild) or recovery, from status.js.
+  let busy = null;
   let sending = false;
   let available = false;
   let wasUnavailable = false;
   function controls() {
     const active = isActive(job);
-    get("probe").disabled = !available || sending || active;
-    get("record").disabled = !available || sending || active;
+    const blocked = !active && Boolean(busy);
+    get("probe").disabled = !available || sending || active || blocked;
+    get("record").disabled = !available || sending || active || blocked;
     get("stop").disabled = !available || sending || !active || job.state === "stopping";
   }
   function plate() {
@@ -34,8 +37,35 @@
     else if (job.state === "completed") element.textContent = "Passed";
     else element.textContent = {timed_out: "Timed out", cancelled: "Cancelled", interrupted: "Interrupted"}[job.state] || "Failed";
   }
+  function showBusy() {
+    const board = get("record-board");
+    board.dataset.state = "busy";
+    board.dataset.kind = busy.kind;
+    board.removeAttribute("data-stale");
+    get("record-plate").textContent = busy.plate;
+    get("state").textContent = busy.label;
+    get("message").textContent = busy.reason;
+    get("traffic").textContent = "";
+    get("counts").hidden = true;
+    controls();
+  }
+  function showOffline() {
+    // Same words as the shared status board on other pages; nothing here is current.
+    get("state").textContent = "Can’t reach the local app";
+    get("message").textContent = "A recording may still be running. Reopen the app to check; this page cannot confirm it stopped.";
+    get("traffic").textContent = "";
+    get("counts").hidden = true;
+    // Why the buttons are disabled; replaces any request error from before the app stopped.
+    get("request-error").textContent = "Cannot reach the local app. Recording controls return when it answers again.";
+    plate();
+    controls();
+  }
   function show(value) {
     job = value;
+    if (busy && !isActive(job)) {
+      showBusy();
+      return;
+    }
     get("state").textContent = job ? labels[job.state] || job.state : "Ready to check connection or record";
     get("message").textContent = job ? job.message : "Recording continues if you refresh or close this page. Use Stop to finish safely.";
     get("traffic").textContent = job && job.state === "recording" ? (job.receiving_stale ? "No recent telemetry. Recording remains open; you can stop safely." : "Receiving telemetry") : "";
@@ -56,7 +86,7 @@
     if (!response.ok) throw new Error(value.error ? value.error.message : "The local app could not complete this request.");
     return value.data;
   }
-  subscribe(({reachable, unavailable, job: value}) => {
+  subscribe(({reachable, unavailable, job: value, busy: blocking}) => {
     if (unavailable) {
       available = false;
       wasUnavailable = true;
@@ -69,13 +99,12 @@
       available = true;
       if (wasUnavailable) get("request-error").textContent = "";
       wasUnavailable = false;
+      busy = blocking || null;
       show(value);
     } else {
       available = false;
       wasUnavailable = true;
-      get("request-error").textContent = "Cannot reach the local app. A recording may still be running. Reopen the app to check; this page cannot confirm it stopped.";
-      plate();
-      controls();
+      showOffline();
     }
   });
   async function action(path, body) {

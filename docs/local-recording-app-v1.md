@@ -40,7 +40,16 @@ snapshot of the current or last operation, then polls the read-only status
 endpoint once per second. Moving between pages never starts, stops or changes an
 operation; only the Record page offers Start, Check connection and Stop. If the
 status endpoint cannot be reached, the board says so instead of claiming that a
-recording stopped.
+recording stopped; Record shows the same "Can’t reach the local app" heading and
+body, hides the last operation's figures and recovers when the app answers again.
+
+The status endpoint also reports the running background operation
+(`operation`, from memory) and `recovering`. While a verification, analysis or session-index
+rebuild runs (or a restarted app is still recovering), the board names it and
+Record disables Start recording and Check connection with the reason and where
+the work can be cancelled: Sessions for every kind, the lap selection page for
+an analysis, Settings for a rebuild. If those fields are missing the buttons
+stay enabled and the server's 409 still refuses the start with the same wording.
 
 The Analysis page itself runs nothing: it explains how to start an analysis
 from Sessions and lists the analysed recordings, each linking to its Choose laps
@@ -62,7 +71,10 @@ holds `data/app/operation.lock`; another operation returns HTTP 409. A small
 SQLite app registry, `data/app/app.sqlite3`, is separate from the rebuildable
 analysis library. It stores generated operation/capture identifiers and states,
 not raw telemetry. Captures use generated no-overwrite filenames in
-`data/captures`. Data directories must be real local directories without symlink
+`data/captures`. Before a recording starts listening, the app creates and removes
+one exclusive temporary file in that folder; if it cannot, the start is refused
+(HTTP 503, no job) with a permissions message. A recording whose file could not
+be created reports that nothing was saved. Data directories must be real local directories without symlink
 components. The app rejects changed managed-directory identities; do not move
 or replace these directories while it is running. Other programs running as the
 same OS user are trusted; this is not a filesystem sandbox against that user.
