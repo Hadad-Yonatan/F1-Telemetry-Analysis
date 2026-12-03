@@ -124,6 +124,12 @@ has several results, and the analysed-sessions list shows it under each row's
 track and counts results and recordings separately when they differ. These are
 display-only reads; nothing is recomputed.
 
+If the Recordings folder (`captures/`) can't be read, the listing answers 503
+with "The Recordings folder (captures/) can’t be read. Check this folder’s
+permissions, then try again." (or, for any other read error, to check that it
+exists and its disk is available), matching the folder Settings reports as
+unreadable, rather than a generic storage message.
+
 ## Caller-owned record streams
 
 `capture_format.iter_capture_records(file, *, allow_truncated_tail=False)`

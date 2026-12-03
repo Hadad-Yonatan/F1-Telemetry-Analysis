@@ -36,7 +36,7 @@ import threading
 import time
 from contextlib import closing
 from pathlib import Path
-from typing import Sequence
+from typing import NamedTuple, Sequence
 from urllib.parse import quote
 
 from f1_telemetry.app_runtime import ID, TERMINAL, AppError, safe_path
@@ -62,9 +62,75 @@ NOT_ANALYSABLE = {
                          "Analysis never uses part of a recording.",
     "unknown": "No session information was recorded, so this recording can't be analysed.",
 }
-# Engine refusals with a plainer explanation; others are shown with the engine's reason.
-REJECTIONS = {"capture has no normalized player samples":
-              "This recording has no lap telemetry to analyse. Nothing was saved."}
+
+
+class Rejection(NamedTuple):
+    """A deterministic engine refusal: the same verified bytes and engine always give it."""
+    pattern: str  # The engine's ValueError text (re.fullmatch).
+    outcome: str  # The recording's analysis state: "no_laps" or "unsupported" (Not analysable).
+    note: str  # The short reason shown in the recording's row.
+    message: str  # The full explanation.
+
+
+# Engine refusals that analysing again can never change. A first analysis that ends in one is
+# a lasting outcome of the recording's verified bytes, persisted as ``rejected:<code>:<sha256>``
+# in captures.analysis_state, never offered for retry. Any other refusal or failure stays a
+# retryable "failed" analysis.
+REJECTIONS = {
+    "no_lap_telemetry": Rejection(
+        r"capture has no normalized player samples", "no_laps", "No lap telemetry recorded",
+        "This recording has no lap telemetry to analyse, so analysing it again can't help. Nothing was saved."),
+    "no_lap_history": Rejection(
+        r"capture has no player Session History packet", "no_laps", "No lap times recorded",
+        "This recording has no official lap times from the game, so it can't be analysed. Nothing was saved."),
+    "no_comparable_conditions": Rejection(
+        r"no eligible comparison within a complete condition cohort;.*", "no_laps",
+        "No two laps in the same conditions",
+        "No comparable laps: no two valid laps were driven in the same recorded conditions, so none can "
+        "be compared. Nothing was saved."),
+    "no_player_session": Rejection(
+        r"capture has no Session packet for the player session", "unsupported", "No player session data",
+        "This recording has no session data for the player's car, so it can't be analysed. Nothing was saved."),
+    "not_time_trial": Rejection(
+        r"unsupported F1 25 session type \d+; no session policy applies|session type \d+ is .+, not requested .+",
+        "unsupported", "Only Time Trial can be analysed", NOT_ANALYSABLE["unsupported_session_mode"]
+        + " Nothing was saved."),
+    "incomplete_lap_trace": Rejection(
+        r"lap \d+ has too few usable samples|lap \d+ trace ends at .+ m, before the finish", "unsupported",
+        "Lap telemetry incomplete",
+        "Telemetry for one of this recording's valid laps is incomplete, so it can't be analysed. "
+        "Nothing was saved."),
+    "lap_timing_mismatch": Rejection(
+        r"lap \d+ finish delta differs from the official lap-time difference", "unsupported",
+        "Lap timing doesn't match telemetry",
+        "This recording's lap telemetry doesn't match the game's official lap times, so it can't be "
+        "analysed. Nothing was saved."),
+}
+REJECTED_PREFIX = "rejected"
+
+
+def rejection_code(detail: str) -> str | None:
+    """The code of a deterministic engine refusal, or None for anything else."""
+    return next((code for code, rejection in REJECTIONS.items() if re.fullmatch(rejection.pattern, detail)), None)
+
+
+def rejected_state(code: str, digest: str) -> str:
+    return f"{REJECTED_PREFIX}:{code}:{digest}"
+
+
+def rejection(analysis_state, digest) -> Rejection | None:
+    """The lasting refusal recorded for these verified bytes, if any.
+
+    A refusal recorded for other bytes (the file changed and was verified
+    again) no longer applies.
+    """
+    if not isinstance(analysis_state, str) or not digest:
+        return None
+    prefix, _, rest = analysis_state.partition(":")
+    code, _, recorded = rest.partition(":")
+    if prefix != REJECTED_PREFIX or recorded != digest:
+        return None
+    return REJECTIONS.get(code)
 CHANGED = "The recording changed since it was verified. Verify it again, then analyse."
 QUARANTINE_PREFIX = ".quarantine-"
 # The engine's lap exclusion reasons in plain words; unknown reasons are shown as given.
@@ -211,8 +277,9 @@ class CaptureAnalysis:
         runtime = self.runtime
         with closing(runtime._connect()) as db:
             basename = self.inventory._capture(db, capture_id)["basename"]
-            row = db.execute("SELECT status, support, device, inode, size_bytes, modified_unix_ns, sha256 "
-                             "FROM capture_verifications WHERE capture_id=?", (capture_id,)).fetchone()
+            row = db.execute("SELECT v.status, v.support, v.device, v.inode, v.size_bytes, v.modified_unix_ns, "
+                             "v.sha256, c.analysis_state FROM capture_verifications v "
+                             "JOIN captures c ON c.id = v.capture_id WHERE v.capture_id=?", (capture_id,)).fetchone()
         if basename in self.inventory._excluded():
             raise AppError("This recording is still being written. Stop it before analysing.", 409)
         if row is None:
@@ -231,6 +298,9 @@ class CaptureAnalysis:
                 row["device"], row["inode"], row["size_bytes"], row["modified_unix_ns"]):
             raise AppError(CHANGED, 409)
         if not rerun:
+            refused = rejection(row["analysis_state"], row["sha256"])
+            if refused is not None:
+                raise AppError(refused.message, 409)
             bundles = self.inventory._bundles({row["sha256"]})
             if bundles is None:
                 raise AppError("The analysis library is unavailable. Check permissions and restart the app.", 503)
@@ -245,11 +315,11 @@ class CaptureAnalysis:
             raise AppError("Invalid recording identifier.", 400)
         with closing(self.runtime._connect()) as db:
             capture = self.inventory._capture(db, capture_id)
-            row = db.execute("SELECT status, support, sha256 FROM capture_verifications WHERE capture_id=?",
-                             (capture_id,)).fetchone()
+            row = db.execute("SELECT v.status, v.support, v.sha256, c.analysis_state FROM capture_verifications v "
+                             "JOIN captures c ON c.id = v.capture_id WHERE v.capture_id=?", (capture_id,)).fetchone()
         if row is None or row["status"] != "verified" or row["support"] != "time_trial":
             raise AppError(FIRST, 409)
-        return capture, row["sha256"]
+        return capture, row["sha256"], rejection(row["analysis_state"], row["sha256"])
 
     def _library(self, digest):
         """Current-engine results for one recording, read-only from the library index.
@@ -306,10 +376,10 @@ class CaptureAnalysis:
 
     def laps(self, capture_id):
         """Every lap with its time and eligibility, the default selection and existing results."""
-        capture, digest = self._verified_digest(capture_id)
+        capture, digest, refused = self._verified_digest(capture_id)
         laps, results = self._library(digest)
         if not laps:
-            raise AppError(FIRST, 409)
+            raise AppError(refused.message if refused else FIRST, 409)
         default = self._default(laps)
         for result in results:
             result["default"] = default is not None and result["reference_lap"] == default["reference_lap"] \
@@ -491,8 +561,13 @@ class CaptureAnalysis:
             return "no_laps", NO_LAPS, self._persist(job, "no_laps")
         if event == "rejected":
             detail = str(outcome.get("detail", ""))[:200]
-            message = REJECTIONS.get(detail, f"This recording could not be analysed: {detail}.")
-            return "failed", message, self._persist(job, "failed")
+            code = rejection_code(detail)
+            if code is None:
+                return "failed", f"This recording could not be analysed: {detail}.", self._persist(job, "failed")
+            # Lasting: the same bytes and engine always refuse, so the reason is kept, not retried.
+            known = REJECTIONS[code]
+            return "no_laps" if known.outcome == "no_laps" else "failed", known.message, \
+                self._persist(job, rejected_state(code, job["sha256"]))
         if event != "done" or process.returncode != 0:
             return "failed", "The analysis stopped unexpectedly. Nothing was saved; retry the analysis.", \
                 self._persist(job, "failed")
