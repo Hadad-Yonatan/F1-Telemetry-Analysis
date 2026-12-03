@@ -111,9 +111,10 @@ symlink, or that has one in its path, is never read or written.
   folder `cache/` under the app's data directory (`--cache-dir`, set only by
   the parent; nothing comes from HTTP). The folder is created on the first
   store; a symlinked or unusable folder means the analysis runs uncached.
-- Any unexpected (non-`ValueError`) failure of a cached analysis is retried
-  once with no cache, so a cache fault can never fail or change an analysis.
-  Capture errors (`ValueError`) are reported exactly as without the cache.
+- If the cache object cannot be created the worker analyses without it.
+  Otherwise the analysis runs exactly once: cache load and store faults are
+  already turned into a recompute inside the cache, and genuine engine or
+  capture failures are reported exactly as without the cache, never retried.
 - The job snapshot records `cache` as `hit`, `miss` or `off` for information
   only; it never enters results or artifacts. Lease, cancel, finishing and
   recovery are unchanged: the cache is read and written only by the worker

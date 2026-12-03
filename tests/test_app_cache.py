@@ -174,25 +174,41 @@ class ClearDirectoryTests(unittest.TestCase):
 
 
 class ChildFallbackTests(unittest.TestCase):
-    """The analysis child: any cache fault falls back to the plain uncached analysis."""
+    """The analysis child: cache faults recompute; real failures are reported after one run."""
 
     def args(self, cache_dir):
         return argparse.Namespace(capture=Path("/nonexistent/capture.f1cap"), cache_dir=cache_dir)
 
-    def test_unexpected_failure_with_the_cache_is_retried_once_without_it(self):
+    def test_a_genuine_engine_failure_is_reported_after_one_run(self):
         calls = []
 
         def engine(path, *, cache=None, **options):
             calls.append(cache)
-            if cache is not None:
-                raise RuntimeError("cache fault")
-            return "uncached result"
+            raise OSError("disk read failed")
 
-        with tempfile.TemporaryDirectory() as directory:
-            result = app_analysis._analyse(engine, self.args(Path(os.path.realpath(directory))), {})
-        self.assertEqual(result, ("uncached result", "off"))
+        with tempfile.TemporaryDirectory() as directory, self.assertRaises(OSError):
+            app_analysis._analyse(engine, self.args(Path(os.path.realpath(directory))), {})
+        self.assertEqual(len(calls), 1)
         self.assertIsInstance(calls[0], AnalysisCache)
-        self.assertIsNone(calls[1])
+
+    def test_cache_faults_inside_the_cache_recompute_in_the_same_single_run(self):
+        calls = []
+        capture = Path(os.path.realpath(tempfile.mkdtemp(prefix="f1-cache-child-")))
+        self.addCleanup(shutil.rmtree, capture, ignore_errors=True)
+        write_experimental(capture / "tt.f1cap", TIME_TRIAL, motion=True)
+
+        def engine(path, *, cache=None, **options):
+            calls.append(cache)
+            return analyze_capture(path, cache=cache, **options)
+
+        args = argparse.Namespace(capture=capture / "tt.f1cap", cache_dir=capture / "cache")
+        with patch("f1_telemetry.analysis_cache.AnalysisCache._load", side_effect=RuntimeError("injected")), \
+                patch("f1_telemetry.analysis_cache.AnalysisCache._store", side_effect=OSError("injected")):
+            result, outcome = app_analysis._analyse(engine, args, {})
+        self.assertEqual((len(calls), outcome), (1, "miss"))
+        expected = files_of(analyze_capture(capture / "tt.f1cap", motion="auto", session_policy="time-trial"),
+                            capture / "uncached")
+        self.assertEqual(files_of(result, capture / "cached"), expected)
 
     def test_capture_errors_are_reported_exactly_once_as_without_the_cache(self):
         calls = []

@@ -633,12 +633,12 @@ def child_main(argv: Sequence[str] | None = None) -> int:
 
 
 def _analyse(analyze_capture, args, selection):
-    """Analyse with the app's cache, falling back to a plain uncached analysis on any cache fault.
+    """Analyse with the app's cache; without it if the cache cannot be opened.
 
-    The cache only changes speed (byte-identical results). Capture problems are
-    ValueErrors and are raised exactly as without the cache; any other failure
-    with the cache enabled is retried once without it, so a cache fault can never
-    fail or change an analysis.
+    The cache only changes speed (byte-identical results). AnalysisCache.prepare
+    already turns every load or store fault into a plain recompute, so the
+    analysis runs exactly once: a genuine engine or capture failure is reported
+    as it would be without the cache, never retried.
     """
     options = dict(motion="auto", session_policy="time-trial", **selection)
     cache = None
@@ -648,18 +648,11 @@ def _analyse(analyze_capture, args, selection):
 
             cache = AnalysisCache(args.cache_dir)
         except Exception:
-            cache = None
-    if cache is not None:
-        try:
-            result = analyze_capture(args.capture, cache=cache, **options)
-        except ValueError:
-            raise
-        except Exception:
-            cache = None
-        else:
-            return result, cache.stats.last_outcome if cache.stats.last_outcome in CACHE_OUTCOMES else "miss"
-    return analyze_capture(args.capture, **options), "off"
-
+            cache = None  # An unusable cache never stops the analysis.
+    if cache is None:
+        return analyze_capture(args.capture, **options), "off"
+    result = analyze_capture(args.capture, cache=cache, **options)
+    return result, cache.stats.last_outcome if cache.stats.last_outcome in CACHE_OUTCOMES else "miss"
 
 if __name__ == "__main__":
     raise SystemExit(child_main())
