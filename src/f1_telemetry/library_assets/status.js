@@ -26,6 +26,28 @@
     },
     label: (job) => labels[job.state] || "Unknown state",
   };
+  // Background work (verification, analysis, index rebuild) shares the one operation
+  // lease with recording. Words and cancel places match Sessions, Settings and the lap page.
+  const busyCopy = {
+    verify: {plate: "Verify", verb: "Verifying", subject: "a recording", cancel: "Cancel it in Sessions."},
+    analyze: {plate: "Analyse", verb: "Analysing", subject: "a recording", cancel: "Cancel it in Sessions or on its lap selection page."},
+    rebuild_index: {plate: "Index", verb: "Rebuilding", subject: "the session index", cancel: "Cancel it in Sessions or Settings."},
+  };
+  // {plate, label, reason} for running background work or recovery, else null.
+  function describeBusy(busy) {
+    if (!busy) return null;
+    if (busy.recovering && !busy.operation) {
+      return {kind: "recovering", plate: "Wait", label: "Recovering after a restart", elapsed: null,
+              reason: "A previous analysis is still stopping. Recording and connection checks can start once it has stopped, usually within a few seconds."};
+    }
+    const operation = busy.operation;
+    if (!operation || terminal.has(operation.state)) return null;
+    const copy = busyCopy[operation.kind] || {plate: "Busy", verb: "Working on", subject: "another operation", cancel: "Cancel it in Sessions."};
+    const verb = operation.state === "stopping" ? "Cancelling" : operation.state === "finishing" ? "Finishing" : copy.verb;
+    const wait = "Recording and connection checks are unavailable until it finishes.";
+    const how = operation.state === "stopping" ? "It is being cancelled." : operation.state === "finishing" ? "Its result is being saved and can no longer be cancelled." : copy.cancel;
+    return {kind: String(operation.kind), plate: copy.plate, label: `${verb} ${copy.subject}`, elapsed: operation.elapsed_seconds, reason: `${wait} ${how}`};
+  }
   const listeners = [];
   let last = {reachable: true, job: undefined};
   function emit(value) {
@@ -45,7 +67,12 @@
       }
       if (!response.ok || !value || typeof value.data !== "object" || value.data === null) throw new Error("status");
       const job = value.data.job;
-      emit({reachable: true, job: job && typeof job === "object" ? job : null});
+      // Background work (verify, analysis, index rebuild) or recovery holding the one
+      // operation lease. Absent fields mean unknown: the server's 409 still refuses a start.
+      const operation = value.data.operation;
+      const busy = describeBusy({operation: operation && typeof operation === "object" ? operation : null,
+                                 recovering: value.data.recovering === true});
+      emit({reachable: true, job: job && typeof job === "object" ? job : null, busy});
     } catch (error) {
       emit({reachable: false, job: last.job === undefined ? null : last.job});
     } finally {
@@ -65,7 +92,10 @@
   if (board) {
     const text = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
     let announced = null;
-    listeners.push(({reachable, unavailable, job}) => {
+    const link = document.getElementById("board-link");
+    const recordHref = link ? link.getAttribute("href") : "";
+    listeners.push(({reachable, unavailable, job, busy}) => {
+      if (link) link.setAttribute("href", recordHref);
       if (unavailable) {
         board.dataset.state = "unreachable";
         board.dataset.kind = "";
@@ -81,6 +111,26 @@
         return;
       }
       const active = reachable && isActive(job);
+      if (!active && reachable && busy) {
+        // Background work blocks recording; say so instead of a stale "Ready".
+        board.dataset.state = "busy";
+        board.dataset.kind = busy.kind;
+        board.removeAttribute("data-stale");
+        text("board-plate", busy.plate);
+        text("board-label", busy.label);
+        const shown = document.getElementById("board-elapsed");
+        if (shown) {
+          shown.hidden = typeof busy.elapsed !== "number";
+          shown.textContent = shown.hidden ? "" : format.duration(busy.elapsed);
+        }
+        text("board-meta", busy.reason);
+        text("board-link", "Open Sessions");
+        if (link) link.setAttribute("href", "/sessions");
+        const transition = `busy:${busy.label}`;
+        if (announced !== null && transition !== announced) text("board-live", `${busy.label}.`);
+        announced = transition;
+        return;
+      }
       const stale = active && job.state === "recording" && job.receiving_stale === true;
       board.dataset.state = !reachable ? "unreachable" : active ? job.state : "idle";
       board.dataset.kind = active ? String(job.kind) : "";

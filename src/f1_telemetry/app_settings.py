@@ -1,10 +1,12 @@
-"""Settings page: UDP port, Xbox connection help, storage summary and index rebuild.
+"""Settings page: UDP port, Xbox connection help, storage, index rebuild and cache clearing.
 
-Nothing here accepts a path from HTTP. Storage and rebuild work only on the
-runtime's fixed managed directories (plus, for the rebuild, result folders the
-previous index already referenced). The rebuild runs as the single background
-operation under the app-wide operation lease and replaces the session index
-only after a complete, verified build; failure or cancel keeps the old index.
+Nothing here accepts a path from HTTP. Storage, rebuild and cache clearing work
+only on the runtime's fixed managed directories (plus, for the rebuild, result
+folders the previous index already referenced). The rebuild runs as the single
+background operation under the app-wide operation lease and replaces the session
+index only after a complete, verified build; failure or cancel keeps the old
+index. Clearing the derived analysis cache is the same kind of exclusive job and
+deletes only the cache's own entry files in the app's cache folder.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from f1_telemetry.app_runtime import ID, TERMINAL, AppError, safe_path
 from f1_telemetry.probe import DEFAULT_PORT
 
 KIND = "rebuild_index"
+CLEAR_KIND = "clear_cache"
 REBUILD_PREFIX = ".library-app-rebuild-"
 # RFC 5737 documentation address. Connecting a UDP socket only asks the kernel
 # for a route; no datagram is sent and no external host is contacted.
@@ -114,6 +117,17 @@ def _summary(key, label, folder, path, count_label):
     return item
 
 
+def cache_summary(runtime) -> dict:
+    """Entries and bytes of the app's derived analysis cache; read-only, no path input."""
+    from f1_telemetry.analysis_cache import summarize_directory
+    from f1_telemetry.app_analysis import CACHE_DIRECTORY, cache_root
+
+    summary = summarize_directory(cache_root(runtime))
+    return dict(key="cache", label="Analysis cache", folder=CACHE_DIRECTORY, state=summary.state,
+                items=summary.entries, item_label="entries", item_singular="entry", files=summary.files,
+                size_bytes=summary.size_bytes)
+
+
 def storage(runtime) -> list[dict]:
     """Counts and sizes of the fixed managed folders; read-only, no path input."""
     from f1_telemetry.app_analysis import BUNDLE_DIRECTORY
@@ -126,6 +140,77 @@ def storage(runtime) -> list[dict]:
                  runtime.library_database.parent, "files"),
         _summary("state", "App state", runtime.state_dir.name, runtime.state_dir, "files"),
     ]
+
+
+def _latest(runtime, kind):
+    """The running job of this kind, or the most recent one recorded in app state."""
+    job = runtime.background_status()
+    if job is not None and job["kind"] == kind:
+        return job
+    with closing(runtime._connect()) as db:
+        row = db.execute("SELECT id FROM jobs WHERE kind=? ORDER BY created DESC, id DESC LIMIT 1",
+                         (kind,)).fetchone()
+    return runtime.status(row["id"]) if row else None
+
+
+# -- Derived cache clearing ------------------------------------------------------
+
+class CacheClear:
+    """Delete the derived analysis cache as the app's one background job.
+
+    Holding the operation lease means no app analysis is reading or writing the
+    cache meanwhile. Only the cache's own entry files inside the fixed cache
+    folder are removed; recordings, results, the index and app state are never
+    touched, and a symlinked cache folder is refused.
+    """
+
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    def start(self, request_id):
+        if not isinstance(request_id, str) or not ID.fullmatch(request_id):
+            raise AppError("Expected a valid request identifier.", 400)
+        fields = dict(state="clearing", stage="Clearing the analysis cache", basename="the analysis cache",
+                      message="Clearing the derived analysis cache.", outcome=None)
+        return self.runtime.start_background(CLEAR_KIND, request_id, None, fields, self._run)
+
+    def latest(self):
+        return _latest(self.runtime, CLEAR_KIND)
+
+    def _run(self, job, stop, update):
+        from f1_telemetry.analysis_cache import CacheEntryError, clear_directory
+        from f1_telemetry.app_analysis import cache_root
+
+        runtime = self.runtime
+        directory = cache_root(runtime)
+        try:
+            runtime._check_directories()
+            safe_path(directory)
+        except (OSError, AppError):
+            return ("failed", "The analysis cache was not cleared: its folder is a symbolic link or the data folder "
+                    "changed. Nothing was deleted.", None)
+        # Removing a few files is quick and cannot be partly undone, so it is not cancellable once begun.
+        if not runtime.begin_finishing(job, stop, stage="Removing cache entries"):
+            return "cancelled", "Cancelled. The analysis cache was not changed.", None
+        try:
+            outcome = clear_directory(directory)
+        except CacheEntryError:
+            return ("failed", "The analysis cache was not cleared: its folder is not a readable real folder. "
+                    "Nothing was deleted.", None)
+        except OSError:
+            return ("failed", "The analysis cache could not be fully cleared. Check the cache folder's permissions; "
+                    "anything left there is only derived data.", None)
+        update(outcome=dict(removed=outcome.removed, freed_bytes=outcome.freed_bytes, skipped=outcome.skipped))
+        if outcome.removed:
+            summary = (f"Analysis cache cleared: {outcome.removed} file{'s' if outcome.removed != 1 else ''} "
+                       f"removed, {format_bytes(outcome.freed_bytes)} freed.")
+        else:
+            summary = "The analysis cache was already empty."
+        notes = [summary, "Recordings, analysis results, the session index and settings were not changed."]
+        if outcome.skipped:
+            notes.append(f"{outcome.skipped} linked item{'s' if outcome.skipped != 1 else ''} in the cache folder "
+                         f"{'were' if outcome.skipped != 1 else 'was'} left untouched.")
+        return "completed", " ".join(notes), None
 
 
 # -- Index rebuild -------------------------------------------------------------
@@ -164,13 +249,7 @@ class IndexRebuild:
 
     def latest(self):
         """The running rebuild, or the most recent one recorded in app state."""
-        job = self.runtime.background_status()
-        if job is not None and job["kind"] == KIND:
-            return job
-        with closing(self.runtime._connect()) as db:
-            row = db.execute("SELECT id FROM jobs WHERE kind=? ORDER BY created DESC, id DESC LIMIT 1",
-                             (KIND,)).fetchone()
-        return self.runtime.status(row["id"]) if row else None
+        return _latest(self.runtime, KIND)
 
     def _run(self, job, stop, update):
         from f1_telemetry import library
@@ -330,11 +409,12 @@ def _reason(error) -> str:
 
 # -- HTTP ----------------------------------------------------------------------
 
-def settings_snapshot(runtime, rebuild: IndexRebuild) -> dict:
+def settings_snapshot(runtime, rebuild: IndexRebuild, clear: CacheClear | None = None) -> dict:
     return dict(
         udp_port=runtime.udp_port, default_udp_port=DEFAULT_PORT,
         udp_port_override=runtime.udp_port_override, settings_warning=runtime.settings_warning,
         lan_address=lan_address(), storage=storage(runtime), rebuild=rebuild.latest(),
+        cache=cache_summary(runtime), cache_clear=clear.latest() if clear is not None else None,
     )
 
 
@@ -352,19 +432,21 @@ def format_bytes(value) -> str:
 def register_settings(app, runtime, *, token, run, body, response):
     """Add the Settings page and its /api/app/v1 endpoints to the local app."""
     rebuild = IndexRebuild(runtime)
+    clear = CacheClear(runtime)
     app.extensions["index_rebuild"] = rebuild
+    app.extensions["cache_clear"] = clear
     app.jinja_env.filters["filesize"] = format_bytes
 
     def page():
         try:
-            snapshot = settings_snapshot(runtime, rebuild)
+            snapshot = settings_snapshot(runtime, rebuild, clear)
         except (AppError, sqlite3.Error, OSError):
             snapshot = None
         return render_template("settings.html", csrf_token=token, settings=snapshot,
                                data_root=str(runtime.root))
 
     def read():
-        return run(lambda: response(settings_snapshot(runtime, rebuild)))
+        return run(lambda: response(settings_snapshot(runtime, rebuild, clear)))
 
     def save_port():
         return run(lambda: response({"udp_port": runtime.set_udp_port(body({"udp_port"})["udp_port"])}))
@@ -375,8 +457,15 @@ def register_settings(app, runtime, *, token, run, body, response):
             return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
         return run(create)
 
+    def start_clear():
+        def create():
+            job = clear.start(body({"request_id"})["request_id"])
+            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+        return run(create)
+
     app.add_url_rule("/settings", "settings_page", page, methods=["GET"])
     app.add_url_rule("/api/app/v1/settings", "app_settings", read, methods=["GET"])
     app.add_url_rule("/api/app/v1/settings/udp-port", "app_settings_udp_port", save_port, methods=["POST"])
     app.add_url_rule("/api/app/v1/index/rebuild", "app_index_rebuild", start_rebuild, methods=["POST"])
+    app.add_url_rule("/api/app/v1/cache/clear", "app_cache_clear", start_clear, methods=["POST"])
     return rebuild

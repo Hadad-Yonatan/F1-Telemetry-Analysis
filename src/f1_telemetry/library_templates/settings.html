@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">
 <div class="page-head">
   <h1>Settings</h1>
-  <p class="lede">Telemetry port, Xbox connection help, storage on this Mac and index maintenance.</p>
+  <p class="lede">Telemetry port, Xbox connection help, storage on this Mac, index maintenance and the analysis cache.</p>
 </div>
 {%- if settings is none %}
 <p class="notice" role="alert">Settings could not be read from local storage. Check permissions and restart the app.</p>
@@ -60,14 +60,14 @@
     <table class="data-table storage-table" id="storage-table">
       <thead><tr><th scope="col">Folder</th><th scope="col">Contents</th><th scope="col">Size</th></tr></thead>
       <tbody>
-      {%- for item in settings.storage %}
+      {%- for item in settings.storage + [settings.cache] %}
         <tr data-key="{{ item.key }}" data-state="{{ item.state }}">
           <th scope="row">{{ item.label }}<span class="fine mono">{{ item.folder }}/</span></th>
           {%- if item.state == "unreadable" %}
           <td colspan="2"><span class="storage-warning">Can’t be read. Check this folder’s permissions.</span></td>
           {%- else %}
           {%- set count = item["items"] %}
-          <td>{% if not item.files %}Empty{% else %}{{ "{:,}".format(count) }} {{ item.item_label if count != 1 else item.item_label[:-1] }}{% endif %}
+          <td>{% if not item.files %}Empty{% else %}{{ "{:,}".format(count) }} {{ item.item_label if count != 1 else (item.item_singular or item.item_label[:-1]) }}{% endif %}
             {%- if item.state == "incomplete" %}<span class="storage-warning">Some items can’t be read; totals are partial.</span>{% endif %}</td>
           <td class="mono">{{ item.size_bytes|filesize }}</td>
           {%- endif %}
@@ -96,6 +96,32 @@
   </div>
   <p class="form-message" id="rebuild-error" role="alert"></p>
 </section>
+
+{%- set cache = settings.cache %}
+{%- set clearing = settings.cache_clear %}
+<section class="panel" aria-labelledby="cache-heading" id="cache-panel"
+  {%- if clearing %} data-job-id="{{ clearing.id }}" data-job-state="{{ clearing.state }}"{% endif %}>
+  <h2 id="cache-heading">Analysis cache</h2>
+  <p>To make analysing a recording again faster, the app keeps verified intermediate data from each analysed recording in its <code class="path">{{ cache.folder }}/</code> folder. This is derived data: it is checked against the recording before every use, and analysis results are identical with or without it.</p>
+  <p class="cache-summary" id="cache-summary" data-state="{{ cache.state }}">
+    {%- if cache.state == "unreadable" %}The cache folder can’t be read. Analyses still run, without the cache.
+    {%- elif not cache.files %}Empty.
+    {%- else %}{{ "{:,}".format(cache["items"]) }} {{ "entry" if cache["items"] == 1 else "entries" }} · {{ cache.size_bytes|filesize }}
+    {%- if cache.state == "incomplete" %} (some items can’t be read; totals are partial){% endif %}{% endif -%}
+  </p>
+  <p class="fine">Clearing deletes only these cache files. Recordings, analysis results, the session index and settings are not touched. The next analysis of each recording then takes its normal, uncached time and stores a fresh entry.</p>
+  <div class="rebuild-row">
+    <button class="btn" type="button" id="cache-clear">Clear derived cache</button>
+  </div>
+  <div class="rebuild-status" id="cache-status" role="status" aria-live="polite">
+    {%- if clearing and clearing.state not in terminal_states %}
+    <p class="rebuild-status__stage">{{ clearing.stage or "Working" }} · {{ clearing.elapsed_seconds|duration }}</p>
+    {%- elif clearing %}
+    <p class="rebuild-status__result" data-state="{{ clearing.state }}">Last clear: {{ clearing.message }}</p>
+    {%- endif %}
+  </div>
+  <p class="form-message" id="cache-error" role="alert"></p>
+</section>
 {%- endif %}
 
 <section class="panel panel--quiet" aria-labelledby="experimental-heading">
@@ -105,6 +131,6 @@
   </div>
   <p><a href="{{ url_for('experiments') }}">Setup experiments</a> compares indexed sessions recorded with different car setups. Numeric associations only; it does not recommend setup changes.</p>
 </section>
-<noscript><p class="notice">Enable JavaScript to change the port or rebuild the index.</p></noscript>
+<noscript><p class="notice">Enable JavaScript to change the port, rebuild the index or clear the analysis cache.</p></noscript>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='settings.js') }}" defer></script>{% endblock %}

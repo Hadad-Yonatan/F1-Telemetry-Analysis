@@ -91,9 +91,18 @@ read-only. Artifacts are served only after their size and hash match the index.
 
 `analysis_cache.py` is an opt-in, verified, disposable cache of prepared
 analysis intermediates (`data/cache` by default, `--cache-dir` on the command
-line). Results are byte-identical with or without it. At this commit the
-browser app does not use it; app integration and its Settings controls are
-separate work.
+line). Results are byte-identical with or without it. The browser app's
+analysis worker always passes an explicit cache for the fixed `data/cache`
+folder (`--cache-dir`, set by the parent, never from HTTP) and records
+`cache: hit|miss|off` in the job for information only. A hit is used only
+after the whole capture is re-hashed; any cache fault means recompute, and if
+the cache cannot even be opened the worker analyses without it. A verified hit
+refreshes the entry's modification time, so pruning (32 entries) evicts the
+least recently used. Settings shows the entry count and size, and *Clear
+derived cache* runs a `clear_cache` job under the operation lease that deletes
+only the cache's own entry files and refuses a symlinked folder
+([docs/analysis-cache-v1.md](docs/analysis-cache-v1.md),
+[docs/local-settings-v1.md](docs/local-settings-v1.md)).
 
 ## Workspace and report sandbox
 
@@ -151,7 +160,7 @@ data/
   library/             rebuildable SQLite index of bundles
   app/                 app.sqlite3, operation.lock, server.lock, server.json,
                        settings.json, analysis-jobs/ (staging)
-  cache/               optional analysis cache (command line)
+  cache/               derived analysis cache (app and command line; safe to clear)
   demo/                synthetic demo only: captures/, analysis/, library/
 ```
 

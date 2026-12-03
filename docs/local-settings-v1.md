@@ -1,8 +1,8 @@
 # Local app Settings (v1)
 
-The Settings page (`/settings`) of the local recording app has four parts:
-the UDP port, Xbox connection help, a storage summary, and a verified rebuild
-of the session index. It adds no runtime dependencies and accepts no path,
+The Settings page (`/settings`) of the local recording app has five parts:
+the UDP port, Xbox connection help, a storage summary, a verified rebuild
+of the session index, and the derived analysis cache. It adds no runtime dependencies and accepts no path,
 shell, file or upload input from HTTP.
 
 ## UDP port
@@ -101,3 +101,29 @@ by an interrupted rebuild are removed at the start of the next one.
 
 While a rebuild runs, the Sessions page shows it in its operation panel, using
 that panel's generic verification wording.
+
+## Analysis cache
+
+The analysis cache (`cache/` under the data directory, see
+`docs/analysis-cache-v1.md`) holds derived data only. Results are identical
+with or without it.
+
+- `GET /api/app/v1/settings` returns `cache` (`state` empty/ok/incomplete/
+  unreadable, `items` entry count, `files`, `size_bytes`) and `cache_clear`,
+  the running or most recent clear job. Only the cache's own files are
+  counted, symlinks are never followed, and no path is returned. The storage
+  table shows the same numbers as an "Analysis cache" row; the `storage` list
+  itself is unchanged.
+- `POST /api/app/v1/cache/clear` with `{"request_id": <32 hex>}` starts a
+  `clear_cache` job as the app's single background operation under the
+  operation lease, with the same Host, Origin and CSRF checks. Busy work
+  returns HTTP 409, a duplicate request ID returns the same operation, and a
+  page reload never cancels it. While it runs, no analysis can use the cache.
+- The job checks that the data folder is unchanged and the cache folder has
+  no symlink in its path, then (stage "Removing cache entries", state
+  `finishing`) deletes only regular files with the cache's own names. Once
+  deletion begins it cannot be cancelled (HTTP 409 Finishing); it removes a
+  few files at most. A symlinked or unreadable cache folder fails the job with
+  nothing deleted. Recordings, analysis results, the session index, app state
+  and settings are never touched, and the completion message says so,
+  including how many files and bytes were removed.
