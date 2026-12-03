@@ -284,7 +284,10 @@ def create_app(runtime: RecordingRuntime):
 
     @app.get("/api/app/v1/status")
     def status():
-        return run(lambda: response({"job": runtime.status()}))
+        # "operation" is the running background work (verify, analysis, index rebuild),
+        # read from memory, so Record and the status board can say why they are blocked.
+        return run(lambda: response({"job": runtime.status(), "operation": runtime.background_status(),
+                                     "recovering": runtime.recovering}))
 
     @app.get("/api/app/v1/jobs/<job_id>")
     def job_status(job_id):

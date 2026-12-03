@@ -67,6 +67,17 @@ BACKGROUND_BUSY = "A recording is being verified or analysed. Wait for it to fin
 RECOVERING = ("Recovering: a previous analysis is still stopping. Nothing new can start until it has "
               "stopped; this usually takes a few seconds.")
 FINISHING = "Finishing: the result is being saved and can no longer be cancelled."
+# Why a recording or connection check cannot start while background work holds the lease,
+# naming every page where that work can be cancelled.
+RECORDING_BUSY = {
+    "verify": "A recording is being verified. Wait for it to finish or cancel it in Sessions.",
+    "analyze": ("A recording is being analysed. Wait for it to finish or cancel it in Sessions "
+                "or on its lap selection page."),
+    "rebuild_index": ("The session index is being rebuilt. Wait for it to finish or cancel it in "
+                      "Sessions or Settings."),
+}
+CAPTURES_NOT_WRITABLE = ("Recording can’t start: the Recordings folder (captures/) can’t be written. "
+                         "Check its permissions and free space, then try again. Nothing was recorded.")
 
 
 SETTINGS_FILENAME = "settings.json"
@@ -362,7 +373,9 @@ class RecordingRuntime:
             if self._active is not None:
                 raise AppError("Stop the current operation before starting another.", 409)
             if self._background is not None:
-                raise AppError(BACKGROUND_BUSY, 409)
+                raise AppError(RECORDING_BUSY.get(self._background["kind"], BACKGROUND_BUSY), 409)
+            if kind == "record":
+                self._check_captures_writable()
             lease = FileLease(self.operation_lock)
             job = None
             try:
@@ -399,6 +412,26 @@ class RecordingRuntime:
                 if isinstance(error, RuntimeError):
                     raise AppError("The receiver could not start. Retry the operation.") from error
                 raise
+
+    def _check_captures_writable(self):
+        """Refuse a recording before listening when its folder cannot take a new file.
+
+        Creates and removes one exclusive temporary file in the resolved captures
+        folder; it never touches existing recordings.
+        """
+        self._check_directories()
+        probe = self.captures / f".write-check-{uuid.uuid4().hex}.tmp"
+        try:
+            fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as error:
+            raise AppError(CAPTURES_NOT_WRITABLE) from error
+        try:
+            os.close(fd)
+        finally:
+            try:
+                os.unlink(probe)
+            except OSError as error:
+                raise AppError(CAPTURES_NOT_WRITABLE) from error
 
     def stop(self, job_id):
         with self._mutex:
@@ -476,7 +509,14 @@ class RecordingRuntime:
                            "timed_out": "Connection timed out. Check UDP Telemetry, the Mac IP address and the game's UDP port."}[state]
             self._check_directories()
         except CaptureServiceError as error:
-            message = "Could not listen on the UDP port. Close other telemetry receivers and retry." if error.code == "bind_failed" else "Could not write or close the recording. Check disk space and permissions. Original data was kept."
+            if error.code == "bind_failed":
+                message = "Could not listen on the UDP port. Close other telemetry receivers and retry."
+            elif error.output_path is None:
+                # No capture file exists, so there is nothing to keep.
+                message = ("Could not create the recording file in the Recordings folder (captures/). Check its "
+                           "permissions and free space, then retry. Nothing was saved.")
+            else:
+                message = "Could not write or close the recording. Check disk space and permissions. Original data was kept."
             state = "error"
         except (OSError, sqlite3.Error, AppError, ValueError) as error:
             state = "error"
