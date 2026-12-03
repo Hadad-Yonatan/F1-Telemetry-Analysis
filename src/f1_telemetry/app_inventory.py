@@ -21,6 +21,7 @@ from urllib.parse import quote
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime
 from f1_telemetry.capture_inventory import InventoryPathError, discover_captures, inspect_capture
 from f1_telemetry.corner_catalog import load_bundled_corner_catalog
+from f1_telemetry.library_service import _SESSION_TABLES, _where
 
 
 MAX_NAME = 120
@@ -79,6 +80,51 @@ def clean_name(value) -> str | None:
     return value or None
 
 
+def _result_laps(db, bundle_ids) -> dict[str, tuple[int, list[int]]]:
+    """Stored reference and compared laps per result; results without one reference are left out."""
+    if not bundle_ids:
+        return {}
+    marks = ",".join("?" * len(bundle_ids))
+    pairs = {}
+    for bundle_id, reference, compared in db.execute(
+            f"SELECT bundle_id, reference_lap, comparison_lap FROM comparisons WHERE bundle_id IN ({marks}) "
+            "ORDER BY bundle_id, comparison_lap", tuple(bundle_ids)):
+        pairs.setdefault(bundle_id, []).append((reference, compared))
+    return {bundle_id: (rows[0][0], [lap for _, lap in rows]) for bundle_id, rows in pairs.items()
+            if len({reference for reference, _ in rows}) == 1}
+
+
+def result_label(reference, compared) -> str | None:
+    """A short label telling results of one recording apart, e.g. "Reference lap 3 · laps 1, 6"."""
+    if reference is None or not compared:
+        return None
+    return f"Reference lap {reference} · {'lap' if len(compared) == 1 else 'laps'} {', '.join(map(str, compared))}"
+
+
+def _read_library(database):
+    return closing(sqlite3.connect(f"file:{quote(str(database))}?mode=ro", uri=True, timeout=1.0))
+
+
+def result_labels(database, bundle_ids) -> dict[str, str]:
+    """Labels for analysed-session rows, read-only from the library index; empty if it is unreadable."""
+    try:
+        with _read_library(database) as db:
+            laps = _result_laps(db, list(bundle_ids))
+    except sqlite3.Error:
+        return {}
+    return {bundle_id: result_label(*value) for bundle_id, value in laps.items()}
+
+
+def analysed_recordings(database, filters) -> int | None:
+    """How many distinct recordings the filtered analysis results come from; None if unreadable."""
+    where, values = _where(filters)
+    try:
+        with _read_library(database) as db:
+            return db.execute(f"SELECT count(DISTINCT c.sha256) {_SESSION_TABLES} {where}", values).fetchone()[0]
+    except sqlite3.Error:
+        return None
+
+
 class CaptureInventory:
     """Registry and background verification over the runtime's fixed capture root."""
 
@@ -98,20 +144,22 @@ class CaptureInventory:
         """Known analysis results per capture SHA-256, read-only from the library index."""
         if not digests:
             return {}
-        database = self.runtime.library_database
         try:
-            uri = f"file:{quote(str(database))}?mode=ro"
-            with closing(sqlite3.connect(uri, uri=True, timeout=1.0)) as db:
+            with _read_library(self.runtime.library_database) as db:
                 marks = ",".join("?" * len(digests))
                 rows = db.execute(
                     f"SELECT capture_sha256, bundle_id, algorithm_version FROM bundles "
                     f"WHERE capture_sha256 IN ({marks}) ORDER BY algorithm_version DESC, bundle_id",
                     tuple(digests)).fetchall()
+                laps = _result_laps(db, [bundle_id for _, bundle_id, _ in rows])
         except sqlite3.Error:
             return None
         found = {}
         for digest, bundle_id, algorithm in rows:
-            found.setdefault(digest, []).append({"bundle_id": bundle_id, "algorithm_version": algorithm})
+            reference, compared = laps.get(bundle_id, (None, []))
+            found.setdefault(digest, []).append({
+                "bundle_id": bundle_id, "algorithm_version": algorithm, "reference_lap": reference,
+                "comparison_laps": compared, "label": result_label(reference, compared)})
         return found
 
     def list(self):
@@ -126,8 +174,10 @@ class CaptureInventory:
         with closing(self.runtime._connect()) as db, db:
             known = {row["basename"] for row in db.execute("SELECT basename FROM captures")}
             for name in present.keys() - known:
-                db.execute("INSERT INTO captures (id, basename, state, first_seen) VALUES (?, ?, 'discovered', ?)",
-                           (uuid.uuid4().hex, name, now))
+                # Another listing (a second tab, status polling) may have registered the same file
+                # since the read above. Its row wins and keeps its ID; the rows are re-read below.
+                db.execute("INSERT INTO captures (id, basename, state, first_seen) VALUES (?, ?, 'discovered', ?) "
+                           "ON CONFLICT(basename) DO NOTHING", (uuid.uuid4().hex, name, now))
             rows = db.execute("""
                 SELECT c.id, c.basename, c.state, c.display_name, c.archived, c.analysis_state, c.first_seen,
                        v.status, v.reason, v.support, v.device, v.inode, v.size_bytes, v.modified_unix_ns,
@@ -316,4 +366,5 @@ class CaptureInventory:
         return "completed", message, persist
 
 
-__all__ = ["CaptureInventory", "clean_name", "track_label"]
+__all__ = ["CaptureInventory", "analysed_recordings", "clean_name", "result_label", "result_labels",
+           "track_label"]

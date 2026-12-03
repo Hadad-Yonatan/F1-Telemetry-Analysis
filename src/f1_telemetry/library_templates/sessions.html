@@ -5,7 +5,13 @@
 <div class="page-head page-head--split">
   <div>
     <h1>Sessions</h1>
+    {#- The full app counts recordings too, because one recording can have several analysis results. #}
+    {%- set recordings = analysed_recordings() if app_shell and analysed_recordings is defined else none %}
+    {%- if recordings is not none and recordings != result.total %}
+    <p class="lede" id="analysed-count">{{ '{:,}'.format(result.total) }} analysis results from {{ '{:,}'.format(recordings) }} {{ 'recording' if recordings == 1 else 'recordings' }} in the library{% if active_filters %} match these filters{% endif %}.</p>
+    {%- else %}
     <p class="lede" id="analysed-count">{{ '{:,}'.format(result.total) }} analysed {{ 'session' if result.total == 1 else 'sessions' }} in the library{% if active_filters %} {{ 'matches' if result.total == 1 else 'match' }} these filters{% endif %}.</p>
+    {%- endif %}
   </div>
   {%- if app_shell %}
   <div class="page-head__actions"><a class="btn btn--secondary" id="open-demo" href="{{ url_for('demo_page') }}">Open demo</a></div>
@@ -46,10 +52,12 @@
 {#- inventory.js refreshes this block in place when a new analysis or index rebuild finishes. #}
 <div id="analysed-results" aria-live="polite">
 {% if result.items %}
+{%- set labels = result_labels(result.items) if app_shell and result_labels is defined else {} %}
 <div class="scroll table-wrap"><table class="data-table stack-table sessions-table">
   <thead><tr><th scope="col">Track</th><th scope="col">Capture date</th><th scope="col">Mode</th><th scope="col" class="num">Team</th><th scope="col">Algorithm</th></tr></thead>
   <tbody>{% for item in result.items %}
-    <tr><th scope="row"><a href="{{ url_for('session_page', bundle_id=item.bundle_id) }}">{{ item.track_name or ('Track ' ~ item.track_id) }}</a></th>
+    <tr><th scope="row"><a href="{{ url_for('session_page', bundle_id=item.bundle_id) }}"{% if labels.get(item.bundle_id) %} aria-describedby="laps-{{ item.bundle_id }}"{% endif %}>{{ item.track_name or ('Track ' ~ item.track_id) }}</a>
+      {%- if labels.get(item.bundle_id) %}<span class="state-cell__note" id="laps-{{ item.bundle_id }}">{{ labels[item.bundle_id] }}</span>{% endif %}</th>
       <td class="mono" data-label="Capture date">{{ item.capture_created_unix_ns|capture_date }}</td>
       <td data-label="Mode">{% if item.mode %}<span class="mode-tag" data-mode="{{ item.mode }}">{{ item.mode|replace('-', ' ')|title }}</span>{% else %}Unavailable{% endif %}</td>
       <td class="num" data-label="Team">{{ item.team_id if item.team_id is not none else '—' }}</td>

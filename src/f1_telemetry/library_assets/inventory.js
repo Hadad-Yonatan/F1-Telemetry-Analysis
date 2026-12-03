@@ -110,10 +110,18 @@
     const cell = el("td");
     if (item.results.length) {
       const links = el("ul", {className: "result-links"});
-      item.results.forEach((result, index) => links.append(el("li", {},
-        el("a", {href: `/workspace/${encodeURIComponent(result.bundle_id)}`,
-          text: item.results.length === 1 ? "Open analysis" : `Analysis ${index + 1}`,
-          title: `Algorithm ${result.algorithm_version}`}))));
+      // Several results of one recording are told apart by their stored laps (and algorithm when
+      // the laps alone repeat), in visible link text rather than only a hover title.
+      const labels = item.results.map((result) => result.label);
+      item.results.forEach((result, index) => {
+        let text = "Open analysis";
+        if (item.results.length > 1) {
+          text = result.label || `Analysis ${index + 1}`;
+          if (result.label && labels.filter((label) => label === result.label).length > 1) text += ` · algorithm ${result.algorithm_version}`;
+        }
+        links.append(el("li", {}, el("a", {href: `/workspace/${encodeURIComponent(result.bundle_id)}`,
+          text, title: `Algorithm ${result.algorithm_version}`})));
+      });
       cell.append(links);
       if (item.integrity === "verified") {
         cell.append(el("a", {className: "result-links__choose", href: `/analysis/${encodeURIComponent(item.id)}`,

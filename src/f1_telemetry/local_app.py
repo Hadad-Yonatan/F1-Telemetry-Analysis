@@ -20,7 +20,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
 from f1_telemetry.app_analysis import CaptureAnalysis, format_lap_time, lap_reason
-from f1_telemetry.app_inventory import CaptureInventory
+from f1_telemetry.app_inventory import CaptureInventory, analysed_recordings, result_labels
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.app_settings import register_settings
 from f1_telemetry.app_workspace import REPORT_NAVIGATION_MARKER, seconds
@@ -29,7 +29,7 @@ from f1_telemetry.demo import DEMO_LABEL, DEMO_TRACK_LABEL, DemoJobs, demo_roots
 from f1_telemetry.library import init_library
 from f1_telemetry.library_service import LibraryService
 from f1_telemetry.library_web import create_app as create_library_app
-from f1_telemetry.library_web import _ARTIFACT_CSP, _BASENAME, _DIGEST, _MIME_TYPES, _artifact_bytes
+from f1_telemetry.library_web import _ARTIFACT_CSP, _BASENAME, _DIGEST, _MIME_TYPES, _artifact_bytes, _filters
 
 
 # The launcher recognises this app on a port by this name plus the per-run instance
@@ -133,6 +133,10 @@ def create_app(runtime: RecordingRuntime):
 
     app.jinja_env.filters["duration"] = format_duration
     app.jinja_env.filters["clock"] = format_clock
+    # The Sessions list tells results of one recording apart and counts recordings truthfully.
+    app.jinja_env.globals["result_labels"] = lambda items: result_labels(
+        runtime.library_database, [item.bundle_id for item in items])
+    app.jinja_env.globals["analysed_recordings"] = lambda: analysed_recordings(runtime.library_database, _filters()[0])
 
     @app.errorhandler(HTTPException)
     def http_error(error):
