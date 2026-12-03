@@ -118,7 +118,10 @@ begin_publishing=None) -> DemoResult` runs these steps:
    index entries not belonging to the current demo are removed (a demo index
    that is not a readable database is deleted with its `-wal`, `-shm` and
    `-journal` files and rebuilt), so the demo
-   index always holds exactly one result. Then `import_bundles` runs.
+   index always holds exactly one result. When anything is stale, the old index
+   and its `-wal`, `-shm` and `-journal` files are removed **before** the old
+   result folders, so a reader sees "no demo" rather than a link to a removed
+   result. Then `import_bundles` runs.
 
 Stages are reported through `on_stage`. A `stop` event checked between stages
 cancels with `DemoError("Cancelled. The demo was not changed.")` and leaves
@@ -184,6 +187,9 @@ downloaded report is named `synthetic-demo-report.html`. The embedded report is
 the unchanged production report, so inside it the track still reads "Track 99"
 and the file `synthetic-demo-time-trial.f1cap`; the workspace says so next to
 it. Sessions describes a running demo job as "Building the synthetic demo".
+While a demo build or reset holds the lease, the header and Record say so: a
+build can be cancelled in Sessions or on the Demo page; a reset can't be
+cancelled. A refused recording or connection check says the same.
 
 ## What it is not
 

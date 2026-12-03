@@ -33,7 +33,10 @@ EVENT_METRICS = (
 def seconds(value, signed=False):
     if value is None:
         return None
-    return f"{value:+.3f} s" if signed else f"{value:.3f} s"
+    if not signed:
+        return f"{value:.3f} s"
+    # Display only: a typographic minus (U+2212) for negative deltas.
+    return f"{value:+.3f} s".replace("-", "\u2212")
 
 
 def metres(value, signed=False):

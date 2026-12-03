@@ -75,7 +75,14 @@ RECORDING_BUSY = {
                 "or on its lap selection page."),
     "rebuild_index": ("The session index is being rebuilt. Wait for it to finish or cancel it in "
                       "Sessions or Settings."),
+    "demo": ("The synthetic demo is being built. Wait for it to finish or cancel it in Sessions "
+             "or on the Demo page."),
+    "demo-reset": "The synthetic demo data is being removed. Wait for it to finish; it can’t be cancelled.",
+    "clear_cache": ("The analysis cache is being cleared from Settings. Wait for it to finish; "
+                    "it can’t be cancelled."),
 }
+# Any other background kind: no cancel place is named.
+OTHER_BUSY = "Another operation is running. Wait for it to finish."
 CAPTURES_NOT_WRITABLE = ("Recording can’t start: the Recordings folder (captures/) can’t be written. "
                          "Check its permissions and free space, then try again. Nothing was recorded.")
 
@@ -373,7 +380,7 @@ class RecordingRuntime:
             if self._active is not None:
                 raise AppError("Stop the current operation before starting another.", 409)
             if self._background is not None:
-                raise AppError(RECORDING_BUSY.get(self._background["kind"], BACKGROUND_BUSY), 409)
+                raise AppError(RECORDING_BUSY.get(self._background["kind"], OTHER_BUSY), 409)
             if kind == "record":
                 self._check_captures_writable()
             lease = FileLease(self.operation_lock)

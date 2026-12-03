@@ -786,10 +786,12 @@ def build_demo(
             except (sqlite3.DatabaseError, LibraryError):
                 indexed = None  # a damaged demo index: demo data is regenerable, so rebuild it
             if stale or indexed is None or indexed - {bundle.bundle_id}:
-                for path in stale:
-                    _remove_tree(path)
+                # The index goes first, so a reader sees "no demo" rather than a link to a
+                # removed result while the old folders are deleted.
                 for suffix in ("", "-wal", "-shm", "-journal"):
                     _remove_tree(Path(f"{roots.library_database}{suffix}"))
+                for path in stale:
+                    _remove_tree(path)
             init_library(roots.library_database)
             imported, _skipped = import_bundles(roots.library_database, [target])
         finally:

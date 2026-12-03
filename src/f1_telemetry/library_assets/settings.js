@@ -29,8 +29,15 @@
   async function savePort(raw) {
     if (saving) return;
     const text = String(raw).trim();
-    // The server is the authority: whole numbers go as numbers, anything else is sent as typed and refused there.
-    const value = /^-?\d{1,6}$/.test(text) ? Number(text) : text;
+    // The same rule as the server, which stays the authority: a whole number from 1 to 65535.
+    // An invalid entry is explained here without a request (and without a console error).
+    const value = /^\d{1,5}$/.test(text) ? Number(text) : NaN;
+    if (!(value >= 1 && value <= 65535)) {
+      input.setAttribute("aria-invalid", "true");
+      note.dataset.tone = "error";
+      note.textContent = `Enter a UDP port as a whole number from 1 to 65535. The saved port is still ${get("port-echo").textContent}.`;
+      return;
+    }
     saving = true;
     save.disabled = reset.disabled = true;
     note.dataset.tone = "";
