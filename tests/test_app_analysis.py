@@ -266,14 +266,15 @@ class AnalysisApiTests(unittest.TestCase):
         self.assertEqual((item["analysis"], item["can_analyse"]), ("no_laps", False))
         self.assertEqual((self.published(), self.library_bundles(), self.staging()), ([], [], []))
 
-    def test_recording_without_lap_telemetry_fails_with_a_human_message(self):
+    def test_recording_without_lap_telemetry_reports_a_lasting_human_reason(self):
         write_capture(self.runtime.captures / "empty.f1cap", [inventory_session_packet(mode=18)])
         capture_id = self.verified("empty.f1cap")
         final = self.finished(self.started(capture_id)["id"])
         self.assertEqual((final["state"], final["message"]),
-                         ("failed", "This recording has no lap telemetry to analyse. Nothing was saved."))
+                         ("no_laps", app_analysis.REJECTIONS["no_lap_telemetry"].message))
         item = self.items()["empty.f1cap"]
-        self.assertEqual((item["analysis"], item["can_analyse"]), ("failed", True))
+        self.assertEqual((item["analysis"], item["analysis_note"], item["can_analyse"]),
+                         ("no_laps", "No lap telemetry recorded", False))
 
     # -- one job, cancel and publication --------------------------------------
 

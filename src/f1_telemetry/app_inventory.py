@@ -18,6 +18,7 @@ from contextlib import closing
 from functools import lru_cache
 from urllib.parse import quote
 
+from f1_telemetry.app_analysis import rejection
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime
 from f1_telemetry.capture_inventory import InventoryPathError, discover_captures, inspect_capture
 from f1_telemetry.corner_catalog import load_bundled_corner_catalog
@@ -43,6 +44,11 @@ SESSION_LABELS = {"time_trial": "Time Trial", "unsupported_session_mode": "Unsup
 # Why a recording that is not a single verified Time Trial can't be analysed.
 NOT_ANALYSABLE = {"unsupported_session_mode": "Only Time Trial can be analysed",
                   "unknown": "No session information"}
+# Why the Recordings folder can't be listed (the same folder Settings reports as unreadable).
+CAPTURES_UNREADABLE = ("The Recordings folder (captures/) can’t be read. Check this folder’s permissions, "
+                       "then try again.")
+CAPTURES_UNAVAILABLE = ("The Recordings folder (captures/) can’t be read. Check that it exists and its disk "
+                        "is available, then try again.")
 # Persisted analysis outcomes shown when no library result exists.
 ANALYSIS_OUTCOMES = ("failed", "no_laps", "interrupted")
 
@@ -169,6 +175,10 @@ class CaptureInventory:
             candidates = discover_captures(self.runtime.captures, excluded_basenames=excluded)
         except InventoryPathError as error:
             raise AppError("The recordings folder is not a safe local directory.", 503) from error
+        except PermissionError as error:
+            raise AppError(CAPTURES_UNREADABLE, 503) from error
+        except OSError as error:
+            raise AppError(CAPTURES_UNAVAILABLE, 503) from error
         present = {item.basename: item for item in candidates}
         now = time.time()
         with closing(self.runtime._connect()) as db, db:
@@ -248,6 +258,9 @@ class CaptureInventory:
                 analysis = "ready"
             elif support != "time_trial":
                 analysis, analysis_note = "unsupported", NOT_ANALYSABLE.get(support, "Not a Time Trial session")
+            elif (refused := rejection(row["analysis_state"], row["sha256"])) is not None:
+                # A lasting engine refusal of these verified bytes: its reason, no retry.
+                analysis, analysis_note = refused.outcome, refused.note
             elif row["analysis_state"] in ANALYSIS_OUTCOMES:
                 analysis = row["analysis_state"]
             elif bundles is not None:
