@@ -36,7 +36,7 @@
     {% for field in ('minimum', 'maximum', 'median', 'mad') %}<td>{{ '%.3f'|format(summary[field]) }}</td>{% endfor %}</tr>
   {% endfor %}</tbody>
 </table></div>
-<p>Trend: {{ '%+.3f'|format(consistency.trend.slope_s_per_attempt) }} s per eligible attempt.</p>
+<p>Trend: {{ ('%+.3f'|format(consistency.trend.slope_s_per_attempt))|replace('-', '−') }} s per eligible attempt.</p>
 {% if consistency.corner_status == 'available' %}
 <div class="scroll"><table>
   <caption>Corner durations and event availability</caption>

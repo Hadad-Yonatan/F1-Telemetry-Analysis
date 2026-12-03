@@ -134,7 +134,7 @@ class CacheBrowserTests(unittest.TestCase):
         }""", [capture_id, token, uuid.uuid4().hex])
         wait_for(lambda: self.runtime.status(analysis).get("worker_pid"))
         page.get_by_role("button", name="Clear derived cache").click()
-        expect(page.locator("#cache-error")).to_contain_text("verified or analysed")
+        expect(page.locator("#cache-error")).to_contain_text("A recording is being analysed. Wait for it to finish or cancel it in Sessions or on its lap selection page.")
         expect(page.locator("#cache-summary")).to_contain_text("1 entry")
         self.hold.unlink()
         wait_for(lambda: self.runtime.status(analysis)["state"] == "ready", timeout=30)

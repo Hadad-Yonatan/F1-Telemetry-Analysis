@@ -207,7 +207,7 @@ class SettingsBrowserTests(unittest.TestCase):
         self.runtime.start_background("verify", "f" * 32, None, {"state": "verifying"},
                                       lambda job, stop, update: (hold.wait(10), ("completed", "done", None))[1])
         page.get_by_role("button", name="Rebuild index").click()
-        expect(page.locator("#rebuild-error")).to_contain_text("being verified or analysed")
+        expect(page.locator("#rebuild-error")).to_contain_text("A recording is being verified. Wait for it to finish or cancel it in Sessions.")
         hold.set()
         self.assert_clean(page)
 

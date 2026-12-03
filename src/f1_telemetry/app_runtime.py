@@ -63,13 +63,13 @@ _MIGRATE_V2 = """
 """
 
 
-BACKGROUND_BUSY = "A recording is being verified or analysed. Wait for it to finish or cancel it in Sessions."
 RECOVERING = ("Recovering: a previous analysis is still stopping. Nothing new can start until it has "
               "stopped; this usually takes a few seconds.")
 FINISHING = "Finishing: the result is being saved and can no longer be cancelled."
-# Why a recording or connection check cannot start while background work holds the lease,
-# naming every page where that work can be cancelled.
-RECORDING_BUSY = {
+# Why any new operation (recording, connection check or background job) is refused while
+# background work holds the lease, keyed by the RUNNING job's kind and naming every page
+# where that work can be cancelled.
+BUSY_BY_KIND = {
     "verify": "A recording is being verified. Wait for it to finish or cancel it in Sessions.",
     "analyze": ("A recording is being analysed. Wait for it to finish or cancel it in Sessions "
                 "or on its lap selection page."),
@@ -380,7 +380,7 @@ class RecordingRuntime:
             if self._active is not None:
                 raise AppError("Stop the current operation before starting another.", 409)
             if self._background is not None:
-                raise AppError(RECORDING_BUSY.get(self._background["kind"], OTHER_BUSY), 409)
+                raise AppError(BUSY_BY_KIND.get(self._background["kind"], OTHER_BUSY), 409)
             if kind == "record":
                 self._check_captures_writable()
             lease = FileLease(self.operation_lock)
@@ -565,7 +565,7 @@ class RecordingRuntime:
             if self._active is not None:
                 raise AppError("Stop the current recording or connection check first.", 409)
             if self._background is not None:
-                raise AppError(BACKGROUND_BUSY, 409)
+                raise AppError(BUSY_BY_KIND.get(self._background["kind"], OTHER_BUSY), 409)
             lease = FileLease(self.operation_lock)
             try:
                 job = dict(id=uuid.uuid4().hex, kind=kind, capture_id=capture_id, created=time.time(),
