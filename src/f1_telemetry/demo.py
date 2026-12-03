@@ -662,6 +662,7 @@ class DemoResult:
 
 
 def _bundle_ids(database: Path) -> set[str]:
+    """The bundle IDs in the demo index; raises sqlite3.DatabaseError/LibraryError when it is damaged."""
     from f1_telemetry.library import open_database
 
     if not database.exists():
@@ -678,6 +679,8 @@ def build_demo(
     stop: Event | None = None,
     on_stage: Callable[[str], None] | None = None,
     begin_publishing: Callable[[], bool] | None = None,
+    reference_lap: int | None = None,
+    comparison_laps: tuple[int, ...] | list[int] | None = None,
 ) -> DemoResult:
     """Generate the demo capture and publish its analysis in the demo roots only.
 
@@ -689,14 +692,22 @@ def build_demo(
     before publication cancels with nothing changed; ``begin_publishing``
     (e.g. ``RecordingRuntime.begin_finishing``) is the single point after which
     cancellation is refused, and returning False there cancels instead.
+    ``reference_lap`` with ``comparison_laps`` (both or neither) choose the laps,
+    exactly like a chosen selection in browser analysis; the default is the
+    engine's (fastest valid reference, every other valid lap). The engine
+    validates the laps; a rejected choice raises a 422 ``DemoError``.
     """
     from f1_telemetry.analysis_output import write_analysis_bundle
     from f1_telemetry.bundle import verify_bundle
     from f1_telemetry.capture_inventory import inspect_capture
     from f1_telemetry.lap_analysis import analyze_capture
-    from f1_telemetry.library import import_bundles, init_library
+    from f1_telemetry.library import LibraryError, import_bundles, init_library
 
     seed = _check_seed(seed)
+    if (reference_lap is None) != (comparison_laps is None):
+        raise DemoError("Choose both the reference lap and the laps to compare.", 400)
+    selection = {} if reference_lap is None else dict(reference_lap=reference_lap,
+                                                       comparison_laps=tuple(comparison_laps))
     started = time.monotonic()
     roots = demo_roots(data_root)
     owned = _acquire(roots, lease)
@@ -726,7 +737,12 @@ def build_demo(
                 raise DemoError("The generated demo recording did not verify.", 500)
 
             stage("Analysing laps")
-            result = analyze_capture(capture.path, motion="auto", session_policy="time-trial")
+            try:
+                result = analyze_capture(capture.path, motion="auto", session_policy="time-trial", **selection)
+            except ValueError as error:
+                if selection:
+                    raise DemoError(f"Those demo laps can't be analysed: {error}", 422) from error
+                raise
             check_stop()
             stage("Writing results")
             write_analysis_bundle(result, staging / "bundle")
@@ -765,8 +781,11 @@ def build_demo(
 
             # The demo index holds exactly the current demo result.
             stale = [Path(entry.path) for entry in os.scandir(roots.analysis) if entry.name != bundle.bundle_id]
-            indexed = _bundle_ids(roots.library_database)
-            if stale or indexed - {bundle.bundle_id}:
+            try:
+                indexed = _bundle_ids(roots.library_database)
+            except (sqlite3.DatabaseError, LibraryError):
+                indexed = None  # a damaged demo index: demo data is regenerable, so rebuild it
+            if stale or indexed is None or indexed - {bundle.bundle_id}:
                 for path in stale:
                     _remove_tree(path)
                 for suffix in ("", "-wal", "-shm", "-journal"):
@@ -831,10 +850,13 @@ class DemoJobs:
         self.runtime = runtime
         self.seed = _check_seed(seed)
 
-    def start(self, request_id):
+    def start(self, request_id, selection=None):
+        """Build the demo; ``selection`` is ``(reference_lap, comparison_laps)`` already validated, or None."""
+        reference, comparisons = selection if selection is not None else (None, None)
         fields = dict(state="preparing", stage="Starting", basename=DEMO_CAPTURE_BASENAME,
                       message="Preparing the synthetic demo. You can leave this page; it keeps running.",
-                      label=DEMO_LABEL, outcome=None)
+                      label=DEMO_LABEL, outcome=None, reference_lap=reference,
+                      comparison_laps=list(comparisons) if comparisons is not None else None)
         return self.runtime.start_background(KIND_BUILD, request_id, None, fields, self._build, with_lease=True)
 
     def reset(self, request_id):
@@ -848,6 +870,7 @@ class DemoJobs:
             result = build_demo(
                 self.runtime.root, seed=self.seed, lease=lease, stop=stop,
                 on_stage=lambda text: update(stage=text),
+                reference_lap=job.get("reference_lap"), comparison_laps=job.get("comparison_laps"),
                 begin_publishing=lambda: self.runtime.begin_finishing(job, stop, stage=FINISHING_STAGE))
         except DemoError as error:
             state = "cancelled" if str(error) == CANCELLED else "failed"

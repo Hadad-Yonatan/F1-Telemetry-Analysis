@@ -11,7 +11,8 @@
   </div>
   <p>Start an analysis from <a href="{{ url_for('sessions') }}">Sessions</a>: verify a Time Trial recording, then choose Analyse. The fastest valid lap is the reference and every other valid lap is compared with it. After that first analysis you can choose any valid lap as the reference and which laps to compare: open the recording below. Nothing on this page runs an analysis.</p>
   <p>Each result opens in the telemetry workspace: the full interactive report with synchronized charts, track map and loss regions, with links back to the session, to change laps and to download the offline report.</p>
-  <a class="btn btn--primary" href="{{ url_for('sessions') }}">Open Sessions</a>
+  <div class="actions"><a class="btn btn--primary" href="{{ url_for('sessions') }}">Open Sessions</a><a class="btn btn--secondary" href="{{ url_for('demo_page') }}">Open demo</a></div>
+  <p class="fine">No recording yet? The synthetic demo generates a short Time Trial on a fictional circuit so you can try every step. It is clearly labelled and kept apart from your recordings.</p>
 </section>
 <section class="panel lap-picker" id="lap-picker" data-state="loading" aria-labelledby="lap-picker-heading">
   <div class="panel__head">

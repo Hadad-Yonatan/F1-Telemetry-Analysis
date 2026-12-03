@@ -34,6 +34,9 @@
     </div>
   </header>
   {%- if app_shell and section != 'record' %}{% include "status_board.html" %}{% endif %}
+  {%- if demo %}
+  <div class="demo-banner" id="demo-banner" role="note"><div class="shell demo-banner__row"><strong class="demo-banner__label">Synthetic demo — not real telemetry</strong><span>Generated on this Mac to show how the app works. It says nothing about real driving, cars, drivers or circuits.</span></div></div>
+  {%- endif %}
   <main id="main" class="shell page" tabindex="-1">{% block content %}{% endblock %}</main>
   {%- if not app_shell %}
   <footer class="shell site-footer">Index: <code>{{ database_path }}</code></footer>
