@@ -355,7 +355,7 @@ tbody th { overflow-wrap: break-word; min-width: 10rem; }
 .lap-choice .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
 #lap-error:empty, .lap-choice .inventory__message:empty { display: none; }
 .result-list { list-style: none; margin: 0; padding: 0; }
-.result-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .5rem 0; border-top: 1px solid var(--line); }
+.result-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .result-list li[data-current="true"] a { font-weight: 700; }
 .result-list__meta { color: var(--ink-2); font-size: .875rem; }
 @media (max-width: 640px) {
