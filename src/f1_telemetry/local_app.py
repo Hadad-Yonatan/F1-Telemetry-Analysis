@@ -8,6 +8,7 @@ import os
 import secrets
 import signal
 import sqlite3
+import stat
 import threading
 from contextlib import closing
 from datetime import datetime
@@ -18,16 +19,17 @@ from flask import abort, jsonify, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
-from f1_telemetry.app_analysis import CaptureAnalysis, format_lap_time
+from f1_telemetry.app_analysis import CaptureAnalysis, format_lap_time, lap_reason
 from f1_telemetry.app_inventory import CaptureInventory
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.app_settings import register_settings
 from f1_telemetry.app_workspace import REPORT_NAVIGATION_MARKER, seconds
 from f1_telemetry.app_workspace import findings as workspace_findings
+from f1_telemetry.demo import DEMO_LABEL, DEMO_TRACK_LABEL, DemoJobs, demo_roots
 from f1_telemetry.library import init_library
 from f1_telemetry.library_service import LibraryService
 from f1_telemetry.library_web import create_app as create_library_app
-from f1_telemetry.library_web import _DIGEST, _artifact_bytes
+from f1_telemetry.library_web import _ARTIFACT_CSP, _BASENAME, _DIGEST, _MIME_TYPES, _artifact_bytes
 
 
 # The launcher recognises this app on a port by this name plus the per-run instance
@@ -126,8 +128,8 @@ def create_app(runtime: RecordingRuntime):
         return {"app_shell": True, "app_status": job, "app_status_available": available,
                 "udp_port": runtime.udp_port, "state_labels": STATE_LABELS,
                 "terminal_states": TERMINAL, "inventory_states": INVENTORY_STATES,
-                # Only pages that host mutations (Record, Sessions) receive the token.
-                "csrf_token": token if request.endpoint in ("recording_page", "sessions") else None}
+                # Only pages that host mutations (Record, Sessions, Demo) receive the token.
+                "csrf_token": token if request.endpoint in ("recording_page", "sessions", "demo_page") else None}
 
     app.jinja_env.filters["duration"] = format_duration
     app.jinja_env.filters["clock"] = format_clock
@@ -199,9 +201,9 @@ def create_app(runtime: RecordingRuntime):
             return None, "unavailable"
         return (None, "not_found") if row is None else (dict(row), "found")
 
-    def workspace_track(bundle_id):
+    def workspace_track(service, bundle_id):
         """The selected corner-catalog layout from the verified analysis.json, if any."""
-        entry = library.get_artifact(bundle_id, "analysis.json", manifested_only=True)
+        entry = service.get_artifact(bundle_id, "analysis.json", manifested_only=True)
         if entry is None:
             return None
         try:
@@ -211,36 +213,51 @@ def create_app(runtime: RecordingRuntime):
             return None
         return (document.get("corner_catalog") or {}).get("selected_track")
 
-    def report_navigable(bundle_id):
+    def report_navigable(service, bundle_id):
         """Whether this result's verified report accepts chart-range links (newer reports only)."""
-        entry = library.get_artifact(bundle_id, "report.html", manifested_only=True)
+        entry = service.get_artifact(bundle_id, "report.html", manifested_only=True)
         try:
             return entry is not None and REPORT_NAVIGATION_MARKER in _artifact_bytes(entry, "report.html")
         except (HTTPException, OSError):
             return False
 
-    @app.get("/workspace/<bundle_id>")
-    def workspace_page(bundle_id):
-        """One analysis result: identity, canonical values and findings outside, the verified report inside."""
-        if _DIGEST.fullmatch(bundle_id) is None:
-            abort(404)
-        session = library.get_session(bundle_id)
-        if session is None or library.get_artifact(bundle_id, "report.html", manifested_only=True) is None:
+    def render_workspace(service, bundle_id, *, demo=False):
+        """One analysis result: identity, canonical values and findings outside, the verified report inside.
+
+        The demo workspace reads only the separate demo index (``demo=True``): it is
+        labelled synthetic, never looks up the app's recordings, and its links stay
+        within the demo pages.
+        """
+        session = service.get_session(bundle_id)
+        if session is None or service.get_artifact(bundle_id, "report.html", manifested_only=True) is None:
             abort(404, description="This analysis result is not available.")
-        times = {lap.number: lap.official_lap_time_ms for lap in library.list_laps(bundle_id)}
-        comparisons = library.list_comparisons(bundle_id)
+        times = {lap.number: lap.official_lap_time_ms for lap in service.list_laps(bundle_id)}
+        comparisons = service.list_comparisons(bundle_id)
         reference = comparisons[0]["reference_lap"] if comparisons else None
         laps = [{"number": item["comparison_lap"], "delta": f"{item['official_delta_s']:+.3f} s",
                  "sectors": [seconds(value, signed=True) or "Unavailable" for value in item.get("sector_deltas_s") or ()],
                  "time": format_lap_time(times[item["comparison_lap"]]) if times.get(item["comparison_lap"]) else None}
                 for item in comparisons]
-        capture, lookup = workspace_capture(session.capture_sha256)
-        change = None
-        if capture is not None and reference is not None:
-            change = url_for("analysis_page", capture_id=capture["id"], reference=reference,
-                             compare=",".join(str(lap["number"]) for lap in sorted(laps, key=lambda lap: lap["number"])))
-        frame_url = url_for("artifact", bundle_id=bundle_id, name="report.html", embed=1)
-        navigable = report_navigable(bundle_id)
+        if demo:
+            capture, lookup = None, "demo"
+            change = url_for("demo_page", _anchor="demo-laps") if reference is not None else None
+            frame_url = url_for("demo_artifact", bundle_id=bundle_id, name="report.html", embed=1)
+            links = dict(crumb=(url_for("demo_page"), "Synthetic demo"), back=(url_for("demo_page"), "Back to demo"),
+                         download=(url_for("demo_artifact", bundle_id=bundle_id, name="report.html"),
+                                   "synthetic-demo-report.html"),
+                         name="Synthetic demo session", track=DEMO_TRACK_LABEL)
+        else:
+            capture, lookup = workspace_capture(session.capture_sha256)
+            change = None
+            if capture is not None and reference is not None:
+                change = url_for("analysis_page", capture_id=capture["id"], reference=reference,
+                                 compare=",".join(str(lap["number"]) for lap in sorted(laps, key=lambda lap: lap["number"])))
+            frame_url = url_for("artifact", bundle_id=bundle_id, name="report.html", embed=1)
+            links = dict(crumb=(url_for("sessions"), "Sessions"),
+                         back=(url_for("session_page", bundle_id=bundle_id), "Back to session"),
+                         download=(url_for("artifact", bundle_id=bundle_id, name="report.html"), "report.html"),
+                         name=None, track=None)
+        navigable = report_navigable(service, bundle_id)
 
         def chart_link(lap, index):
             return f"{frame_url}#comparison={lap}&region={index}" if navigable else None
@@ -248,13 +265,22 @@ def create_app(runtime: RecordingRuntime):
         response_ = app.make_response(render_template(
             "workspace.html", session=session.summary, capture=capture, capture_lookup=lookup, change_url=change,
             reference=reference, reference_time=format_lap_time(times[reference]) if times.get(reference) else None,
-            laps=laps, motion=library.get_motion(bundle_id), corners=bool(library.list_corners(bundle_id)),
-            frame_url=frame_url, navigable=navigable,
-            findings=workspace_findings(comparisons, library.get_consistency(bundle_id), workspace_track(bundle_id),
-                                       chart_link)))
+            laps=laps, motion=service.get_motion(bundle_id), corners=bool(service.list_corners(bundle_id)),
+            frame_url=frame_url, navigable=navigable, demo=demo, links=links,
+            findings=workspace_findings(comparisons, service.get_consistency(bundle_id),
+                                        workspace_track(service, bundle_id), chart_link)))
         # Own-app scripts plus only same-origin frames; the frame itself keeps the artifact sandbox.
         response_.headers["Content-Security-Policy"] = APP_CSP + "; frame-src 'self'"
         return response_
+
+    @app.get("/workspace/<bundle_id>")
+    def workspace_page(bundle_id):
+        if _DIGEST.fullmatch(bundle_id) is None:
+            abort(404)
+        return render_workspace(library, bundle_id)
+
+    register_demo(app, runtime, token=token, run=run, body=body, response=response,
+                  render_workspace=render_workspace)
 
     @app.get("/api/app/v1/status")
     def status():
@@ -340,6 +366,128 @@ def create_app(runtime: RecordingRuntime):
 
     register_settings(app, runtime, token=token, run=run, body=body, response=response)
     return app
+
+
+def _real_directory(path: Path) -> bool:
+    """A real directory (no symbolic link anywhere below the data root) or not usable."""
+    try:
+        info = os.stat(path, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and path.resolve() == path
+
+
+def register_demo(app, runtime: RecordingRuntime, *, token, run, body, response, render_workspace):
+    """Open Demo: build, choose laps, inspect and reset the synthetic demo (see docs/offline-demo-v1.md).
+
+    The demo has its own fixed roots and index under ``<data root>/demo``; these
+    routes read only that index and never the app's recordings, library or cache.
+    Building and resetting run as the app's single background operation through
+    the existing lease, guards, duplicate-request and cancel/finishing rules.
+    No path, file, seed or bundle choice comes from HTTP.
+    """
+    jobs = DemoJobs(runtime)
+    roots = demo_roots(runtime.root)
+
+    def demo_service():
+        """The demo index, read-only, or None while there is no usable demo."""
+        if not all(_real_directory(path) for path in (roots.root, roots.library_database.parent)):
+            return None
+        try:
+            info = os.stat(roots.library_database, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        return LibraryService(roots.library_database) if stat.S_ISREG(info.st_mode) else None
+
+    def current():
+        """(service, bundle_id) of the one demo result, or (None, None)."""
+        service = demo_service()
+        if service is None:
+            return None, None
+        try:
+            items = service.list_sessions().items
+        except (sqlite3.Error, ValueError, OSError):
+            return None, None  # a damaged demo index: Open demo rebuilds it
+        return (service, items[0].bundle_id) if len(items) == 1 else (None, None)
+
+    def state():
+        service, bundle_id = current()
+        if service is None:
+            return None
+        comparisons = service.list_comparisons(bundle_id)
+        laps = []
+        for lap in service.list_laps(bundle_id):
+            time_ms = lap.official_lap_time_ms
+            laps.append({"lap_number": lap.number, "eligible": bool(lap.eligible), "lap_time_ms": time_ms,
+                         "lap_time": format_lap_time(time_ms) if time_ms and time_ms > 0 else None,
+                         "explanation": lap_reason("eligible" if lap.eligible else (lap.details or {}).get("reason"))})
+        return {"bundle_id": bundle_id, "workspace_url": url_for("demo_workspace"),
+                "reference_lap": comparisons[0]["reference_lap"] if comparisons else None,
+                "comparison_laps": [item["comparison_lap"] for item in comparisons],
+                "laps": laps, "default": CaptureAnalysis._default(laps)}
+
+    @app.get("/demo")
+    def demo_page():
+        return render_template("demo.html", csrf_token=token, demo=True, demo_label=DEMO_LABEL,
+                               track_label=DEMO_TRACK_LABEL)
+
+    @app.get("/demo/workspace")
+    def demo_workspace():
+        service, bundle_id = current()
+        if service is None:
+            abort(404, description="There is no synthetic demo yet. Open the demo first.")
+        return render_workspace(service, bundle_id, demo=True)
+
+    @app.get("/demo/artifacts/<bundle_id>/<name>")
+    def demo_artifact(bundle_id, name):
+        mime_type = _MIME_TYPES.get(Path(name).suffix)
+        if _DIGEST.fullmatch(bundle_id) is None or mime_type is None or _BASENAME.fullmatch(name) is None:
+            abort(404)
+        service, current_id = current()
+        entry = service.get_artifact(bundle_id, name, manifested_only=True) \
+            if service is not None and bundle_id == current_id else None
+        if entry is None:
+            abort(404)
+        result = app.response_class(_artifact_bytes(entry, name), content_type=mime_type)
+        result.headers["Content-Security-Policy"] = _ARTIFACT_CSP
+        # The same rule as real results: only the verified report, framed by this app, renders inline.
+        inline_report = (name == "report.html" and request.args.get("embed") == "1"
+                         and request.headers.get("Sec-Fetch-Dest") == "iframe"
+                         and request.headers.get("Sec-Fetch-Site") == "same-origin")
+        if name.endswith((".html", ".svg")) and not inline_report:
+            download = "synthetic-demo-report.html" if name == "report.html" else f"synthetic-demo-{name}"
+            result.headers["Content-Disposition"] = f'attachment; filename="{download}"'
+        return result
+
+    @app.get("/api/app/v1/demo")
+    def demo_status():
+        def read():
+            return response({"label": DEMO_LABEL, "track_label": DEMO_TRACK_LABEL, "demo": state(),
+                             "job": runtime.background_status(), "recovering": runtime.recovering})
+        return run(read)
+
+    @app.post("/api/app/v1/demo")
+    def demo_start():
+        def create():
+            # Without lap fields: the default demo. With them: a chosen reference and comparison laps.
+            value = body({"request_id"}, {"request_id", "reference_lap", "comparison_laps"})
+            selection = None
+            if "reference_lap" in value:
+                current_state = state()
+                if current_state is None:
+                    raise AppError("Open the demo first. Its laps can be chosen once it is ready.", 409)
+                selection = CaptureAnalysis._selection(current_state["laps"], value["reference_lap"],
+                                                       value["comparison_laps"])
+            job = jobs.start(value["request_id"], selection)
+            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+        return run(create)
+
+    @app.post("/api/app/v1/demo/reset")
+    def demo_reset():
+        def create():
+            job = jobs.reset(body({"request_id"})["request_id"])
+            return response({"job": job}, 200 if job["state"] in TERMINAL else 202)
+        return run(create)
 
 
 def write_server_file(runtime: RecordingRuntime, app, url: str, port: int) -> Path:

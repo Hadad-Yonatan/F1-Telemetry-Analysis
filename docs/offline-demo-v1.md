@@ -5,8 +5,9 @@ through the same pipeline as a real recording. Anyone can then try the app
 with no Xbox, no game and no network. The data is generated. It is not real
 telemetry, and it says nothing about real driving, cars, drivers or circuits.
 
-This document covers the backend only. The Open Demo button, its route, the
-README and the demo script come later (Task 13B).
+The engine is described first; [In the app](#in-the-app) covers the Open Demo
+page, its routes and the demo workspace. A short walkthrough is in
+[demo-script.md](demo-script.md).
 
 ## What is generated
 
@@ -47,7 +48,8 @@ overwritten.
 - **Packets:** Motion (0), Session (1), Lap Data (2), Car Telemetry (6),
   Session History (11) and Motion Ex (13). Participants, Event and Car Setup
   packets are never written, so no driver, team or setup data exists.
-- **Size and speed:** about 21.7 MB and 20,000 records. Generating the file
+- **Size and speed:** about 21.7 MB and just under 20,000 records
+  (19,932 with the default seed; the count varies slightly by seed). Generating the file
   takes under 0.1 s and the full build takes about 0.6 s on an Apple-silicon
   Mac.
 
@@ -113,7 +115,9 @@ begin_publishing=None) -> DemoResult` runs these steps:
 5. Publishes. The capture is replaced only if its bytes differ. The bundle is
    renamed to `analysis/<bundle id>`, or reused if an identical, verifying copy
    is already there. A damaged demo copy is regenerated. Other bundles and any
-   index entries not belonging to the current demo are removed, so the demo
+   index entries not belonging to the current demo are removed (a demo index
+   that is not a readable database is deleted with its `-wal`, `-shm` and
+   `-journal` files and rebuilt), so the demo
    index always holds exactly one result. Then `import_bundles` runs.
 
 Stages are reported through `on_stage`. A `stop` event checked between stages
@@ -125,7 +129,8 @@ build again with the same seed reuses everything and imports nothing.
 `reset_demo(data_root, *, lease=None) -> bool` takes the same lease and removes
 only `<data root>/demo`. It refuses a symlinked demo folder.
 
-`DemoJobs(runtime)` is the thin adapter for a later route. `start(request_id)`
+`DemoJobs(runtime)` is the thin adapter the app routes use. `start(request_id,
+selection=None)`
 and `reset(request_id)` run through `RecordingRuntime.start_background(...,
 with_lease=True)` as the job kinds `demo` and `demo-reset`. They therefore get
 the app's existing behaviour: 409 when busy or recovering, the same operation
@@ -143,6 +148,42 @@ child. It takes well under a second, and `stop` is honoured between stages.
 
 `python -m f1_telemetry.demo build|reset [--data-dir DIR] [--seed N]` is a
 small command-line wrapper over the same functions. No console script was added.
+
+## In the app
+
+**Open demo** on Sessions and Analysis leads to `/demo`, the demo page. All of
+it goes through the app's existing `/api/app/v1` guards (loopback `Host`, same
+`Origin`, per-instance CSRF token, exact JSON fields):
+
+| Route | Purpose |
+|---|---|
+| `GET /demo` | Open, progress (stage + elapsed), cancel, choose laps, reset |
+| `GET /api/app/v1/demo` | Current demo result and its laps (or `null`), the running job |
+| `POST /api/app/v1/demo` `{request_id}` | Build the default demo (job kind `demo`) |
+| `POST /api/app/v1/demo` `{request_id, reference_lap, comparison_laps}` | Rebuild with chosen laps |
+| `POST /api/app/v1/demo/reset` `{request_id}` | Remove `<data root>/demo` (job kind `demo-reset`) |
+| `GET /demo/workspace` | The normal telemetry workspace, reading only the demo index |
+| `GET /demo/artifacts/<bundle id>/<name>` | Demo artifacts, same sandbox CSP and download rules |
+
+Status and cancel use the existing `GET /api/app/v1/jobs/<id>` and
+`POST /api/app/v1/jobs/<id>/stop`; after publication begins a cancel gets 409
+"Finishing". Chosen laps are checked against the demo index with the same rules
+as browser lap choice (eligible, no self-comparison, at least one compared lap)
+and passed to `build_demo(reference_lap=..., comparison_laps=...)`; the engine
+rejects anything else with 422. Choosing laps replaces the single demo result.
+Choosing laps before the demo exists returns 409.
+
+The read routes open the demo index read-only and only when `demo/` and
+`demo/library/` are real directories and the index is a regular file; a
+symlinked or damaged demo reads as "no demo" until Open demo rebuilds it.
+
+Labels: every demo page carries the banner "Synthetic demo — not real
+telemetry", the workspace is titled "Synthetic demo session" and names the
+circuit "Synthetic demo circuit (fictional)" instead of "Track 99", and the
+downloaded report is named `synthetic-demo-report.html`. The embedded report is
+the unchanged production report, so inside it the track still reads "Track 99"
+and the file `synthetic-demo-time-trial.f1cap`; the workspace says so next to
+it. Sessions describes a running demo job as "Building the synthetic demo".
 
 ## What it is not
 
