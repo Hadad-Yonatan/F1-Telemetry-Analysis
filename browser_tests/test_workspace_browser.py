@@ -111,6 +111,23 @@ class WorkspaceBrowserTests(unittest.TestCase):
     def report_frame(self, page):
         return next(frame for frame in page.frames if frame != page.main_frame)
 
+    def assert_charts_in_view(self, page):
+        """The report scrolled its own frame to the charts, not back to the top."""
+        frame = self.report_frame(page)
+        frame.wait_for_function("""() => {
+            const top = document.getElementById("charts-heading").getBoundingClientRect().top;
+            return window.scrollY > 0 && top > -2 && top < window.innerHeight / 2;
+        }""", timeout=5000)
+        # Still there once any late scroll settles, and the fragment is cleared.
+        page.wait_for_timeout(300)
+        position = frame.evaluate("""() => ({scrollY: window.scrollY, hash: location.hash,
+            top: document.getElementById("charts-heading").getBoundingClientRect().top,
+            height: window.innerHeight})""")
+        self.assertGreater(position["scrollY"], 0, position)
+        self.assertGreater(position["top"], -2, position)  # sub-pixel rounding
+        self.assertLess(position["top"], position["height"] / 2, position)
+        self.assertIn(position["hash"], ("", "#"), position)
+
     def assert_clean(self, page, width):
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
         self.assertEqual(self.errors, [])
@@ -280,15 +297,18 @@ class WorkspaceBrowserTests(unittest.TestCase):
         expect(charts).to_have_attribute("data-range-end", "350.000")
         expect(charts).to_have_attribute("data-cursor-distance", "200.000")
         expect(frame.locator('.region-item.selected')).to_have_attribute("data-region-index", "0")
+        self.assert_charts_in_view(page)
         self.assertEqual(page.evaluate("document.activeElement.id"), "workspace-frame")
         self.assertEqual(page.evaluate("history.length"), history)
         # After the view changes, the same link works again, from the keyboard too.
         frame.get_by_role("button", name="Reset view").click()
         expect(charts).to_have_attribute("data-range-start", "0.000")
+        self.report_frame(page).evaluate("window.scrollTo(0, 0)")
         link.focus()
         page.keyboard.press("Enter")
         expect(charts).to_have_attribute("data-range-start", "100.000")
         expect(charts).to_have_attribute("data-range-end", "350.000")
+        self.assert_charts_in_view(page)
         self.task08_screenshot(page, "workspace-1440x900-region-link")
         # Fragment navigation only: the frame fetched the verified report once and nothing else.
         self.assertEqual(len(self.frame_requests), 1)
@@ -307,7 +327,46 @@ class WorkspaceBrowserTests(unittest.TestCase):
         charts = frame.get_by_label("Synchronized telemetry charts")
         expect(frame.get_by_role("combobox", name="Comparison lap")).to_have_value("5")
         expect(charts).to_have_attribute("data-range-start", "100.000")
+        self.assert_charts_in_view(page)
         expect(page).to_have_url(f"{self.base}/workspace/{bundle_id}")
+
+    def test_links_scroll_to_the_charts_when_the_frame_cannot_rewrite_its_url(self):
+        # Some browsers refuse history.replaceState in an opaque-origin frame; the report falls back
+        # to an empty fragment and must still land on the charts, not the top of the report.
+        bundle_id = self.motion_bundle()
+        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        self.addCleanup(context.close)
+        context.add_init_script(
+            'history.replaceState = () => { throw new DOMException("refused", "SecurityError"); };')
+        page = context.new_page()
+        page.goto(f"{self.base}/workspace/{bundle_id}")
+        frame = page.frame_locator(FRAME)
+        expect(frame.locator(".telemetry-chart").first).to_be_attached()
+        page.locator('section[data-comparison-lap="5"] li[data-region-index="0"] a[data-chart-link]').click()
+        expect(frame.get_by_label("Synchronized telemetry charts")).to_have_attribute("data-range-start", "100.000")
+        self.assert_charts_in_view(page)
+        self.assertEqual(self.report_frame(page).evaluate("location.hash"), "")
+
+    def test_a_chart_link_opened_on_its_own_shows_the_report_not_a_download(self):
+        # Cmd-click or a typed URL opens the link as a top-level page: the sandboxed report renders there.
+        bundle_id = self.motion_bundle()
+        page = self.page(f"/workspace/{bundle_id}", 1440, 900)
+        href = page.locator('section[data-comparison-lap="5"] li[data-region-index="0"] a[data-chart-link]').get_attribute("href")
+        report = page.context.new_page()
+        downloads = []
+        report.on("download", lambda download: downloads.append(download.suggested_filename))
+        response = report.goto(self.base + href)
+        self.assertNotIn("content-disposition", response.headers)
+        self.assertTrue(response.headers["content-security-policy"].startswith("sandbox allow-scripts allow-downloads;"))
+        charts = report.get_by_label("Synchronized telemetry charts")
+        expect(charts).to_have_attribute("data-range-start", "100.000")
+        expect(report.get_by_role("combobox", name="Comparison lap")).to_have_value("5")
+        self.assertEqual(report.evaluate("window.origin"), "null")
+        report.wait_for_function("""() => window.scrollY > 0
+            && Math.abs(document.getElementById("charts-heading").getBoundingClientRect().top) < 2""")
+        self.assertEqual(downloads, [])
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.external, [])
 
     def test_findings_and_evidence_fit_and_disclose_by_keyboard(self):
         for width, height in ((1440, 900), (390, 844)):
