@@ -101,6 +101,8 @@
     const link = document.getElementById("board-link");
     const recordHref = link ? link.getAttribute("href") : "";
     listeners.push(({reachable, unavailable, job, busy}) => {
+      const active = reachable && isActive(job);
+      board.toggleAttribute("data-last-job", Boolean(reachable && !unavailable && job && !active && !busy));
       if (link) link.setAttribute("href", recordHref);
       if (unavailable) {
         board.dataset.state = "unreachable";
@@ -116,7 +118,6 @@
         announced = "unavailable";
         return;
       }
-      const active = reachable && isActive(job);
       if (!active && reachable && busy) {
         // Background work blocks recording; say so instead of a stale "Ready".
         board.dataset.state = "busy";

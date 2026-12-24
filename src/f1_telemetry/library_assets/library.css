@@ -349,7 +349,7 @@ h2[id], #workspace-frame { scroll-margin-top: 1rem; }
   .board__actions :is(#stop, #record-saved) { flex-basis: 100%; }
   .board-strip__row { column-gap: .65rem; }
   .board-strip__meta { flex-basis: 100%; }
-  .board-strip[data-state="idle"] .board-strip__meta { display: none; }
+  .board-strip[data-state="idle"]:not([data-last-job]) .board-strip__meta { display: none; }
   .board-strip__link { margin-left: auto; }
   .settings-list > div { grid-template-columns: 1fr; }
   th, td { padding: .6rem .65rem; }

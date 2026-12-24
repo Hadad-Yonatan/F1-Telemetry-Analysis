@@ -2,7 +2,7 @@
 {%- set active = job is not none and job.state not in terminal_states %}
 {%- set stale = active and job.state == 'recording' and job.receiving_stale %}
 <aside class="board-strip" id="status-board" aria-label="Recording status"
-       data-state="{{ 'unreachable' if not app_status_available else job.state if active else 'idle' }}" data-kind="{{ job.kind if active else '' }}" data-udp-port="{{ udp_port }}"{% if stale %} data-stale{% endif %}>
+       data-state="{{ 'unreachable' if not app_status_available else job.state if active else 'idle' }}" data-kind="{{ job.kind if active else '' }}" data-udp-port="{{ udp_port }}"{% if stale %} data-stale{% endif %}{% if app_status_available and job and not active %} data-last-job{% endif %}>
   <div class="shell board-strip__row">
     <span class="plate" id="board-plate">{% if not app_status_available %}Unknown{% elif not active %}Ready{% elif job.kind == 'probe' %}Check{% else %}<span class="rec-dot" aria-hidden="true"></span>Rec{% endif %}</span>
     <span class="board-strip__label" id="board-label">
