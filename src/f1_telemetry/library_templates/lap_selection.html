@@ -5,7 +5,7 @@
 <div class="page-head">
   <p class="crumbs"><a href="{{ url_for('analysis_page') }}">Analysis</a></p>
   <h1 id="lap-title">Choose laps</h1>
-  <p class="lede">Pick the reference lap and the laps to compare with it. The analysis runs on this Mac from the original recorded packets.</p>
+  <p class="lede">Compare valid, complete laps from this recording.</p>
 </div>
 <section class="panel lap-choice" id="lap-choice" data-state="loading" data-capture="{{ capture_id }}" aria-labelledby="lap-choice-heading">
   <div class="panel__head">
@@ -14,7 +14,7 @@
   </div>
   {#- With a recording: every lap with its time and eligibility, as computed by the engine. #}
   <form id="lap-form" hidden novalidate>
-    <p class="lap-choice__note">The reference is the lap every other lap is compared against. Only valid, complete laps can be chosen; each excluded lap says why. Each choice becomes its own saved result, so earlier results stay as they were.</p>
+    <p class="lap-choice__note">Choose a reference and at least one comparison lap. Each new combination gets its own saved result.</p>
     <div class="scroll table-wrap"><table class="data-table lap-table">
       <caption class="visually-hidden">Laps in this recording</caption>
       <thead><tr><th scope="col">Lap</th><th scope="col" class="num">Time</th><th scope="col">Eligibility</th><th scope="col" class="lap-table__pick"><span class="lap-table__long">Reference</span><span class="lap-table__short" aria-hidden="true">Ref.</span></th><th scope="col" class="lap-table__pick">Compare</th></tr></thead>

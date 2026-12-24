@@ -142,7 +142,7 @@
       board.dataset.kind = active ? String(job.kind) : "";
       board.toggleAttribute("data-stale", stale);
       const plate = document.getElementById("board-plate");
-      if (plate) {
+      if (plate && !(active && job.kind === "record" && plate.firstElementChild?.classList.contains("rec-dot"))) {
         plate.textContent = !reachable ? "Offline" : !active ? "Ready" : job.kind === "probe" ? "Check" : "Rec";
         if (active && job.kind === "record") {
           const dot = document.createElement("span");

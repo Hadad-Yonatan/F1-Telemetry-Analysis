@@ -1,11 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Setup experiments · F1 25 Telemetry{% endblock %}
 {% block content %}
-<h1>Setup experiments</h1>
+<div class="page-head">
+  {% if app_shell %}<p class="back-link"><a href="{{ url_for('settings_page') }}#experimental-heading">Settings</a></p>{% endif %}
+  <h1>Setup experiments</h1>
+  <p class="lede">Compare observed lap measurements across two car setups.</p>
+</div>
 {% if rows %}
-<ul>{% for row in rows %}
+<ul class="result-list">{% for row in rows %}
   <li><a href="{{ url_for('experiment_detail', experiment_id=row.experiment_id) }}">{{ row.control_label }} vs {{ row.candidate_label }}</a>
-    · Track {{ row.track_id }} · Method {{ row.method_version }}</li>
+    <span class="result-list__meta">Track {{ row.track_id }} · Method {{ row.method_version }}</span></li>
 {% endfor %}</ul>
-{% else %}<p>No indexed setup experiments.</p>{% endif %}
+{% else %}<div class="empty"><p>No indexed setup experiments.</p><a class="btn" href="{{ url_for('sessions') }}">Browse sessions</a></div>{% endif %}
 {% endblock %}

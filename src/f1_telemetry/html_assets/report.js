@@ -329,18 +329,23 @@
     return points.join(" ");
   }
 
+  const plotLeft = 54;
+  const plotRightInset = 8;
+  let chartWidth = Math.max(plotLeft + plotRightInset + 1, chartStack.clientWidth);
+
   function renderChart(svg) {
     const channel = svg.dataset.channel;
     const trace = currentTrace();
     const startIndex = lowerBound(state.rangeStart);
     const endIndex = Math.max(startIndex, lowerBound(state.rangeEnd));
     const [minimum, maximum] = channelBounds(channel, startIndex, endIndex, trace);
-    const left = 54;
-    const right = 884;
+    const left = plotLeft;
+    const right = chartWidth - plotRightInset;
     const top = 12;
     const bottom = 122;
     const xScale = (value) => left + (value - state.rangeStart) / (state.rangeEnd - state.rangeStart) * (right - left);
     const yScale = (value) => bottom - (value - minimum) / (maximum - minimum) * (bottom - top);
+    svg.setAttribute("viewBox", `0 0 ${chartWidth} 150`);
     svg.replaceChildren();
     svg.append(
       svgNode(svg, "line", {x1: left, y1: top, x2: left, y2: bottom, class: "chart-grid"}),
@@ -526,7 +531,8 @@
 
   function distanceFromPointer(svg, clientX) {
     const rectangle = svg.getBoundingClientRect();
-    const fraction = Math.min(1, Math.max(0, (clientX - rectangle.left) / rectangle.width));
+    const chartX = (clientX - rectangle.left) / rectangle.width * chartWidth;
+    const fraction = Math.min(1, Math.max(0, (chartX - plotLeft) / (chartWidth - plotLeft - plotRightInset)));
     return state.rangeStart + fraction * (state.rangeEnd - state.rangeStart);
   }
 
@@ -569,8 +575,8 @@
         state.cursorIndex = nearestIndex(state.rangeStart);
         state.selectedRegion = null;
         renderRegions();
-        renderCharts();
       }
+      renderCharts();
     });
     svg.addEventListener("pointercancel", () => { state.drag = null; });
   });
@@ -671,5 +677,11 @@
   renderMotionSummary();
   renderRegions();
   renderCharts();
+  new ResizeObserver(([entry]) => {
+    const width = Math.max(plotLeft + plotRightInset + 1, Math.round(entry.contentRect.width));
+    if (width === chartWidth) return;
+    chartWidth = width;
+    document.querySelectorAll(".telemetry-chart").forEach(renderChart);
+  }).observe(chartStack);
   showFragment();
 })();

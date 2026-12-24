@@ -46,19 +46,32 @@
   const picker = get("lap-picker");
   if (picker) {
     const list = get("lap-picker-list"), summary = get("lap-picker-summary");
-    request("GET", "/api/app/v1/captures").then(({data}) => {
-      const analysed = data.captures.filter((item) => item.results.length && !item.archived);
-      picker.dataset.state = analysed.length ? "ready" : "empty";
-      summary.textContent = analysed.length
-        ? `${analysed.length} analysed ${analysed.length === 1 ? "recording" : "recordings"}.`
-        : "No analysed recordings yet. Analyse a verified Time Trial recording in Sessions first.";
-      list.replaceChildren(...analysed.map((item) => el("li", {},
-        el("a", {href: `/analysis/${encodeURIComponent(item.id)}`, text: item.display_name || item.basename}),
-        item.track ? el("span", {className: "result-list__meta", text: item.track}) : null)));
-    }).catch((error) => {
-      picker.dataset.state = "error";
-      summary.textContent = `Recordings unavailable. ${error.message}`;
-    });
+    const retry = get("lap-picker-retry");
+    async function loadRecordings() {
+      picker.dataset.state = "loading";
+      list.setAttribute("aria-busy", "true");
+      retry.hidden = true;
+      summary.textContent = "Loading analysed recordings…";
+      try {
+        const {data} = await request("GET", "/api/app/v1/captures");
+        const analysed = data.captures.filter((item) => item.results.length && !item.archived);
+        picker.dataset.state = analysed.length ? "ready" : "empty";
+        summary.textContent = analysed.length
+          ? `${analysed.length} analysed ${analysed.length === 1 ? "recording" : "recordings"}`
+          : "Verify and analyse a Time Trial in Sessions to choose its laps here.";
+        list.replaceChildren(...analysed.map((item) => el("li", {},
+          el("a", {href: `/analysis/${encodeURIComponent(item.id)}`, text: item.display_name || item.basename}),
+          item.track ? el("span", {className: "result-list__meta", text: item.track}) : null)));
+      } catch (error) {
+        picker.dataset.state = "error";
+        summary.textContent = `Recordings unavailable. ${error.message}`;
+        retry.hidden = false;
+      } finally {
+        list.setAttribute("aria-busy", "false");
+      }
+    }
+    retry.addEventListener("click", loadRecordings);
+    loadRecordings();
     return;
   }
 
@@ -133,29 +146,41 @@
     return note ? `${note} Showing the default laps instead.` : "";
   }
 
+  let renderedLaps;
   function renderRows() {
-    rows.replaceChildren(...data.laps.map((lap) => {
-      const number = lap.lap_number;
-      const label = `lap ${number}`;
-      const isReference = reference === number;
-      const radio = el("input", {type: "radio", name: "reference", value: String(number), checked: isReference,
-        disabled: !lap.eligible || busy(), "aria-label": `Use ${label} as the reference`});
-      const box = el("input", {type: "checkbox", name: "compare", value: String(number),
-        checked: compare.has(number), disabled: !lap.eligible || isReference || busy(),
-        "aria-label": isReference ? `${label} is the reference` : `Compare ${label}`});
-      radio.addEventListener("change", () => choose(number, null));
-      box.addEventListener("change", () => choose(null, number));
-      return el("tr", {"data-lap": String(number), "data-eligible": String(lap.eligible),
-          "data-role": isReference ? "reference" : compare.has(number) ? "comparison" : ""},
-        el("th", {scope: "row", text: `Lap ${number}`}),
-        lap.lap_time ? el("td", {className: "num mono", text: lap.lap_time})
-          : el("td", {className: "num"}, el("span", {className: "unknown", text: "No time"})),
-        el("td", {className: "state-cell"},
-          el("span", {className: "state-tag", "data-state": lap.eligible ? "verified" : "invalid", text: lap.eligible ? "Eligible" : "Excluded"}),
-          lap.eligible ? null : el("span", {className: "state-cell__note", text: lap.explanation})),
-        el("td", {className: "lap-table__pick"}, radio),
-        el("td", {className: "lap-table__pick"}, box));
-    }));
+    if (renderedLaps !== data.laps) {
+      renderedLaps = data.laps;
+      rows.replaceChildren(...data.laps.map((lap) => {
+        const number = lap.lap_number;
+        const radio = el("input", {type: "radio", name: "reference", value: String(number),
+          "aria-label": `Use lap ${number} as the reference`});
+        const box = el("input", {type: "checkbox", name: "compare", value: String(number),
+          "aria-label": `Compare lap ${number}`});
+        radio.addEventListener("change", () => choose(number, null));
+        box.addEventListener("change", () => choose(null, number));
+        return el("tr", {"data-lap": String(number), "data-eligible": String(lap.eligible)},
+          el("th", {scope: "row", text: `Lap ${number}`}),
+          lap.lap_time ? el("td", {className: "num mono", text: lap.lap_time})
+            : el("td", {className: "num"}, el("span", {className: "unknown", text: "No time"})),
+          el("td", {className: "state-cell"},
+            el("span", {className: "state-tag", "data-state": lap.eligible ? "verified" : "invalid", text: lap.eligible ? "Eligible" : "Excluded"}),
+            lap.eligible ? null : el("span", {className: "state-cell__note", text: lap.explanation})),
+          el("td", {className: "lap-table__pick"}, el("label", {}, radio)),
+          el("td", {className: "lap-table__pick"}, el("label", {}, box)));
+      }));
+    }
+    const locked = busy();
+    for (const [index, row] of Array.from(rows.rows).entries()) {
+      const lap = data.laps[index];
+      const isReference = reference === lap.lap_number;
+      const [radio, box] = row.querySelectorAll("input");
+      radio.checked = isReference;
+      radio.disabled = locked || !lap.eligible;
+      box.checked = compare.has(lap.lap_number);
+      box.disabled = radio.disabled || isReference;
+      box.setAttribute("aria-label", isReference ? `Lap ${lap.lap_number} is the reference` : `Compare lap ${lap.lap_number}`);
+      row.dataset.role = isReference ? "reference" : box.checked ? "comparison" : "";
+    }
   }
 
   const busy = () => sending || Boolean(job) || Boolean(data && data.recovering);

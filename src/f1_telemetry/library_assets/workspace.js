@@ -9,10 +9,10 @@
   const frame = document.getElementById("workspace-frame");
   if (!frame) return;
   document.addEventListener("click", (event) => {
-    const link = event.target.closest("a[data-chart-link]");
+    const link = event.target.closest("a[data-chart-link], a[data-frame-charts]");
     if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    frame.contentWindow.location.replace(link.href);
+    frame.contentWindow.location.replace(link.dataset.frameCharts || link.href);
     frame.scrollIntoView({ block: "start" });
     frame.focus();
   });

@@ -1,16 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Settings · F1 25 Telemetry{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">{% endblock %}
 {% block content %}
 <meta name="csrf-token" content="{{ csrf_token }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">
 <div class="page-head">
   <h1>Settings</h1>
-  <p class="lede">Telemetry port, Xbox connection help, storage on this Mac, index maintenance and the analysis cache.</p>
+  <p class="lede">Connect your Xbox and manage local telemetry data.</p>
 </div>
 {%- if settings is none %}
 <p class="notice" role="alert">Settings could not be read from local storage. Check permissions and restart the app.</p>
 {%- else %}
 {%- set port = settings.udp_port %}
+<nav class="section-nav" aria-label="Settings sections">
+  <a class="btn btn--quiet" href="#telemetry-heading">UDP port</a>
+  <a class="btn btn--quiet" href="#xbox-heading">Xbox setup</a>
+  <a class="btn btn--quiet" href="#storage-heading">Storage</a>
+  <a class="btn btn--quiet" href="#index-heading">Session index</a>
+  <a class="btn btn--quiet" href="#cache-heading">Analysis cache</a>
+</nav>
 <section class="panel" aria-labelledby="telemetry-heading" id="settings-port" data-default="{{ settings.default_udp_port }}">
   <h2 id="telemetry-heading">Telemetry input</h2>
   <form class="port-form" id="port-form" novalidate>
@@ -20,7 +27,7 @@
       <button class="btn btn--primary" type="submit" id="port-save">Save port</button>
       <button class="btn btn--quiet" type="button" id="port-default"{% if port == settings.default_udp_port %} hidden{% endif %}>Use default {{ settings.default_udp_port }}</button>
     </div>
-    <p class="fine" id="port-help">A whole number from 1 to 65535; the game’s default is {{ settings.default_udp_port }}. A new port applies to the next connection check or recording. A recording already running keeps its port.</p>
+    <p class="fine" id="port-help">Use a port from 1 to 65535. The game defaults to {{ settings.default_udp_port }}. Changes apply to the next connection check or recording.</p>
     <p class="form-message" id="port-message" role="status" aria-live="polite">
       {%- if settings.settings_warning %}{{ settings.settings_warning }}{% endif -%}
     </p>
@@ -82,7 +89,7 @@
 <section class="panel" aria-labelledby="index-heading" id="rebuild-panel"
   {%- if job %} data-job-id="{{ job.id }}" data-job-state="{{ job.state }}"{% endif %}>
   <h2 id="index-heading">Session index</h2>
-  <p>The session index lists your analysed sessions. Rebuilding checks every saved analysis result and builds a fresh index from them. Every result must pass: if one fails verification, the rebuild stops, names that result and keeps the current index as it is. The current index is replaced only when the new one is complete and verified, and cancelling also keeps it.</p>
+  <p>Rebuild the index if saved analyses are missing from Sessions. The current index stays available until every result passes verification and the new index is ready.</p>
   <div class="rebuild-row">
     <button class="btn" type="button" id="rebuild-start">Rebuild index</button>
     <button class="btn btn--quiet" type="button" id="rebuild-cancel" hidden>Cancel rebuild</button>
@@ -102,14 +109,14 @@
 <section class="panel" aria-labelledby="cache-heading" id="cache-panel"
   {%- if clearing %} data-job-id="{{ clearing.id }}" data-job-state="{{ clearing.state }}"{% endif %}>
   <h2 id="cache-heading">Analysis cache</h2>
-  <p>To make analysing a recording again faster, the app keeps verified intermediate data from each analysed recording in its <code class="path">{{ cache.folder }}/</code> folder. This is derived data: it is checked against the recording before every use, and analysis results are identical with or without it.</p>
+  <p>The cache speeds up repeat analyses using verified data derived from your recordings.</p>
   <p class="cache-summary" id="cache-summary" data-state="{{ cache.state }}">
     {%- if cache.state == "unreadable" %}The cache folder can’t be read. Analyses still run, without the cache.
     {%- elif not cache.files %}Empty.
     {%- else %}{{ "{:,}".format(cache["items"]) }} {{ "entry" if cache["items"] == 1 else "entries" }} · {{ cache.size_bytes|filesize }}
     {%- if cache.state == "incomplete" %} (some items can’t be read; totals are partial){% endif %}{% endif -%}
   </p>
-  <p class="fine">Clearing deletes only these cache files. Recordings, analysis results, the session index and settings are not touched. The next analysis of each recording then takes its normal, uncached time and stores a fresh entry.</p>
+  <p class="fine">Clearing removes only derived cache files. The next analysis may take longer while the app rebuilds them.</p>
   <div class="rebuild-row">
     <button class="btn" type="button" id="cache-clear">Clear derived cache</button>
   </div>
@@ -125,11 +132,9 @@
 {%- endif %}
 
 <section class="panel panel--quiet" aria-labelledby="experimental-heading">
-  <div class="panel__head">
-    <h2 id="experimental-heading">Experimental</h2>
-    <span class="tag">Outside Time Trial focus</span>
-  </div>
-  <p><a href="{{ url_for('experiments') }}">Setup experiments</a> compares indexed sessions recorded with different car setups. Numeric associations only; it does not recommend setup changes.</p>
+  <h2 id="experimental-heading">Setup experiments</h2>
+  <p>Compare indexed sessions recorded with different car setups.</p>
+  <a class="btn" href="{{ url_for('experiments') }}">Setup experiments</a>
 </section>
 <noscript><p class="notice">Enable JavaScript to change the port, rebuild the index or clear the analysis cache.</p></noscript>
 {% endblock %}

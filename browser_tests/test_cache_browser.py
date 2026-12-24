@@ -93,8 +93,7 @@ class CacheBrowserTests(unittest.TestCase):
                 expect(panel.get_by_role("heading", name="Analysis cache")).to_be_visible()
                 expect(page.locator("#cache-summary")).to_contain_text("1 entry ·")
                 expect(page.locator('#storage-table tr[data-key="cache"]')).to_contain_text("1 entry")
-                expect(panel).to_contain_text("Clearing deletes only these cache files. Recordings, analysis "
-                                              "results, the session index and settings are not touched.")
+                expect(panel).to_contain_text("Clearing removes only derived cache files.")
                 self.shot(page, f"settings-cache-{label}")
                 page.get_by_role("button", name="Clear derived cache").click()
                 expect(page.locator("#cache-status")).to_contain_text("Analysis cache cleared: 1 file removed")

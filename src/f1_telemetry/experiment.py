@@ -48,10 +48,14 @@ def render_experiment_html(document: dict) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Controlled setup experiment</title>
 <style>
-body{{max-width:74rem;margin:2rem auto;padding:0 1rem;font:1rem/1.5 system-ui,sans-serif;color:#172035;background:#f7f8fa}}
-h1,h2{{line-height:1.2}}.table{{overflow:auto}}table{{border-collapse:collapse;width:100%;background:#fff}}
+body{{max-width:74rem;margin:2rem auto;padding:0 1rem;font:1rem/1.5 system-ui,sans-serif;color:#172035;background:#f7f8fa;font-variant-numeric:tabular-nums}}
+h1,h2{{line-height:1.2;text-wrap:balance}}p,li{{max-width:70ch;overflow-wrap:anywhere}}
+.table{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;background:#fff}}
 th,td{{padding:.5rem .65rem;text-align:right;border-bottom:1px solid #b6c0d0}}th:first-child{{text-align:left}}
-caption{{font-weight:700;text-align:left;padding:.5rem 0}}thead th{{background:#dbe4f3}}a{{color:#143b71}}
+caption{{font-weight:700;text-align:left;padding:.5rem 0}}thead th{{background:#dbe4f3}}
+a{{color:#143b71;text-underline-offset:.2em}}a:hover{{text-decoration-thickness:.15em}}
+:focus-visible{{outline:2px solid #143b71;outline-offset:2px}}
+@media(max-width:40rem){{body{{margin-block:1.25rem}}th,td{{padding:.45rem .5rem}}}}
 </style></head><body><main>
 <h1>Controlled setup experiment</h1>
 <p>Control: {control} · Candidate: {candidate} · Method {document["method_version"]}</p>
@@ -59,7 +63,7 @@ caption{{font-weight:700;text-align:left;padding:.5rem 0}}thead th{{background:#
 <h2>Declared setup differences</h2><ul>{changes}</ul>
 <h2>Observed measurements</h2>
 <p>Differences are candidate minus control medians. At least three observed laps per group are required.</p>
-<div class="table"><table><caption>Counts, medians, and unscaled median absolute deviations (MAD)</caption>
+<div class="table" tabindex="0" role="region" aria-label="Observed setup measurements"><table><caption>Counts, medians, and unscaled median absolute deviations (MAD)</caption>
 <thead><tr><th scope="col">Metric</th><th scope="col">Control n</th><th scope="col">Control median</th>
 <th scope="col">Control MAD</th><th scope="col">Candidate n</th><th scope="col">Candidate median</th>
 <th scope="col">Candidate MAD</th><th scope="col">Difference</th></tr></thead>

@@ -103,7 +103,8 @@ class RecordStatesBrowserTests(unittest.TestCase):
                 expect(page.locator("#message")).to_have_text(
                     f"Recording and connection checks are unavailable until it finishes. {cancel}")
                 expect(page.locator("#counts")).to_be_hidden()
-                for name in ("Start recording", "Check connection", "Stop"):
+                expect(page.locator("#stop")).to_be_hidden()
+                for name in ("Start recording", "Check connection"):
                     expect(page.get_by_role("button", name=name, exact=True)).to_be_disabled()
                 if kind == "verify":
                     self.screenshot(page, "record-busy-verify")

@@ -13,7 +13,12 @@
     const blocked = !active && Boolean(busy);
     get("probe").disabled = !available || sending || active || blocked;
     get("record").disabled = !available || sending || active || blocked;
+    get("stop").hidden = !active;
     get("stop").disabled = !available || sending || !active || job.state === "stopping";
+    const saved = available && !active && !blocked && job?.state === "saved";
+    get("record-saved").hidden = !saved;
+    get("record").classList.toggle("btn--primary", !saved);
+    get("record-actions").setAttribute("aria-busy", String(sending));
   }
   function plate() {
     const board = get("record-board");
@@ -26,6 +31,7 @@
     if (!available) element.textContent = "Offline";
     else if (!job) element.textContent = "Ready";
     else if (active && job.kind === "record") {
+      if (element.firstElementChild?.classList.contains("rec-dot")) return;
       element.textContent = "Rec";
       const dot = document.createElement("span");
       dot.className = "rec-dot";
@@ -66,8 +72,9 @@
       showBusy();
       return;
     }
-    get("state").textContent = job ? labels[job.state] || job.state : "Ready to check connection or record";
-    get("message").textContent = job ? job.message : "Recording continues if you refresh or close this page. Use Stop to finish safely.";
+    const state = job ? labels[job.state] || job.state : "Ready to check connection or record";
+    if (get("state").textContent !== state) get("state").textContent = state;
+    get("message").textContent = job ? job.message : "Recording continues if you leave this page. Use Stop to save it.";
     get("traffic").textContent = job && job.state === "recording" ? (job.receiving_stale ? "No recent telemetry. Recording remains open; you can stop safely." : "Receiving telemetry") : "";
     get("counts").hidden = !job;
     if (job) {
@@ -107,7 +114,8 @@
       showOffline();
     }
   });
-  async function action(path, body) {
+  async function action(path, body, trigger) {
+    const focused = document.activeElement === trigger;
     sending = true;
     controls();
     get("request-error").textContent = "";
@@ -122,10 +130,17 @@
     } finally {
       sending = false;
       controls();
+      if (focused && (document.activeElement === document.body || document.activeElement === trigger)) {
+        const stop = get("stop"), saved = get("record-saved");
+        const target = !stop.disabled ? stop : !saved.hidden ? saved
+          : !trigger.disabled && !trigger.hidden ? trigger : get("state");
+        target.focus({preventScroll: true});
+      }
     }
   }
   for (const kind of ["probe", "record"]) {
-    get(kind).addEventListener("click", () => action(`/api/app/v1/${kind}`, {request_id: crypto.randomUUID().replaceAll("-", "")}));
+    get(kind).addEventListener("click", (event) => action(`/api/app/v1/${kind}`,
+      {request_id: crypto.randomUUID().replaceAll("-", "")}, event.currentTarget));
   }
-  get("stop").addEventListener("click", () => action(`/api/app/v1/jobs/${job.id}/stop`, {}));
+  get("stop").addEventListener("click", (event) => action(`/api/app/v1/jobs/${job.id}/stop`, {}, event.currentTarget));
 })();

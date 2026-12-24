@@ -198,8 +198,8 @@ class ShellBrowserTests(unittest.TestCase):
         page.keyboard.press("Enter")
         expect(page).to_have_url(self.base + "/analysis")
         expect(page.locator('[aria-current="page"]')).to_have_text("Analysis")
-        expect(page.get_by_text("Nothing on this page runs an analysis.")).to_be_visible()
-        self.assertEqual(page.locator("main button, main form, main input, main select").count(), 0)
+        expect(page.get_by_role("heading", name="Analysed recordings")).to_be_visible()
+        self.assertEqual(page.locator("main :is(button, form, input, select):visible").count(), 0)
         self.assert_clean()
 
     def test_status_poller_survives_errors_missing_elements_and_server_restart(self):

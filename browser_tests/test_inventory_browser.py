@@ -138,6 +138,7 @@ class InventoryBrowserTests(unittest.TestCase):
         expect(self.row(page, "two.f1cap").locator(".state-tag").first).to_have_text("Invalid")
 
         # Filters: state, search, track and their empty state.
+        page.locator("#inventory-filter-details > summary").click()
         page.get_by_label("State", exact=True).select_option("invalid")
         expect(page.locator("#inventory-list tbody tr")).to_have_count(1)
         expect(page.locator("#inventory-summary")).to_have_text("1 recording of 3 matches these filters.")
@@ -145,7 +146,7 @@ class InventoryBrowserTests(unittest.TestCase):
         expect(page.locator("#inventory-list tbody tr")).to_have_count(1)
         expect(self.row(page, "analysed.f1cap")).to_be_visible()
         page.get_by_label("State", exact=True).select_option("")
-        page.get_by_label("Search", exact=True).fill("no such recording")
+        page.get_by_label("Search recordings", exact=True).fill("no such recording")
         expect(page.locator("#inventory-list")).to_contain_text("No recordings match these filters.")
         page.locator("#inventory-list").get_by_role("button", name="Clear filters").click()
         expect(page.locator("#inventory-list tbody tr")).to_have_count(3)
@@ -169,9 +170,9 @@ class InventoryBrowserTests(unittest.TestCase):
         expect(renamed.locator(".name-cell__title")).to_have_text(LONG_NAME.strip())
         expect(renamed.locator(".name-cell__file")).to_have_text("trial.f1cap")
         self.assertTrue((self.runtime.captures / "trial.f1cap").exists())
-        page.get_by_label("Search", exact=True).fill("extraordinarily")
+        page.get_by_label("Search recordings", exact=True).fill("extraordinarily")
         expect(page.locator("#inventory-list tbody tr")).to_have_count(1)
-        page.get_by_label("Search", exact=True).fill("")
+        page.get_by_label("Search recordings", exact=True).fill("")
         for width, height in SIZES:
             page.set_viewport_size({"width": width, "height": height})
             self.assert_no_overflow(page)
