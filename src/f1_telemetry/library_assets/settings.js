@@ -34,12 +34,15 @@
     const value = /^\d{1,5}$/.test(text) ? Number(text) : NaN;
     if (!(value >= 1 && value <= 65535)) {
       input.setAttribute("aria-invalid", "true");
+      input.focus();
       note.dataset.tone = "error";
       note.textContent = `Enter a UDP port as a whole number from 1 to 65535. The saved port is still ${get("port-echo").textContent}.`;
       return;
     }
     saving = true;
     save.disabled = reset.disabled = true;
+    input.readOnly = true;
+    form.setAttribute("aria-busy", "true");
     note.dataset.tone = "";
     note.textContent = "Saving…";
     try {
@@ -57,6 +60,8 @@
     } finally {
       saving = false;
       save.disabled = reset.disabled = false;
+      input.readOnly = false;
+      form.setAttribute("aria-busy", "false");
     }
   }
   form.addEventListener("submit", (event) => { event.preventDefault(); savePort(input.value); });

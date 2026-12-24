@@ -4,7 +4,7 @@
 <meta name="csrf-token" content="{{ csrf_token }}">
 <div class="page-head">
   <h1>Record a Time Trial</h1>
-  <p class="lede">Check the connection, start recording, drive, then stop. Recording keeps running while you browse other pages or close this tab.</p>
+  <p class="lede">Check your Xbox connection, then capture your laps.</p>
 </div>
 <div class="record-layout">
   {%- set job = app_status %}
@@ -15,11 +15,19 @@
       <span class="plate" id="record-plate">
         {%- if not app_status_available %}Unknown{% elif not job %}Ready{% elif active and job.kind == 'record' %}<span class="rec-dot" aria-hidden="true"></span>Rec{% elif active %}Check{% elif job.state == 'saved' %}Saved{% elif job.state == 'completed' %}Passed{% else %}{{ {'timed_out': 'Timed out', 'cancelled': 'Cancelled', 'interrupted': 'Interrupted'}.get(job.state, 'Failed') }}{% endif -%}
       </span>
-      <p class="board__state" id="state" role="status" aria-live="polite">
+      <p class="board__state" id="state" role="status" aria-live="polite" tabindex="-1">
         {%- if not app_status_available %}Recording status unavailable{% elif job %}{{ state_labels.get(job.state, job.state) }}{% else %}Ready to check connection or record{% endif -%}
       </p>
     </div>
     <p class="board__traffic" id="traffic"></p>
+    <p class="board__message" id="message">{{ job.message if job else 'Recording continues if you leave this page. Use Stop to save it.' }}</p>
+    <div class="board__actions" id="record-actions">
+      <button class="btn btn--stop" id="stop" type="button"{% if not active %} hidden{% endif %} disabled>Stop</button>
+      <a class="btn btn--primary" id="record-saved" href="{{ url_for('sessions') }}#recordings-heading"{% if not job or job.state != 'saved' %} hidden{% endif %}>View recordings</a>
+      <button class="btn btn--primary" id="record" type="button" disabled>Start recording</button>
+      <button class="btn btn--secondary" id="probe" type="button" disabled>Check connection</button>
+    </div>
+    <p class="board__error" id="request-error" role="alert"></p>
     <dl class="board__figures" id="counts" hidden>
       <div class="figure figure--hero"><dt>Elapsed</dt><dd id="elapsed"></dd></div>
       <div class="figure"><dt>Received packets</dt><dd id="packets"></dd></div>
@@ -27,13 +35,6 @@
       <div class="figure"><dt>Payload</dt><dd id="bytes"></dd></div>
       <div class="figure figure--wide"><dt>Saved file</dt><dd id="filename"></dd></div>
     </dl>
-    <p class="board__message" id="message">Recording continues if you refresh or close this page. Use Stop to finish safely.</p>
-    <div class="board__actions">
-      <button class="btn btn--primary" id="record" type="button" disabled>Start recording</button>
-      <button class="btn btn--secondary" id="probe" type="button" disabled>Check connection</button>
-      <button class="btn btn--stop" id="stop" type="button" disabled>Stop</button>
-    </div>
-    <p class="board__error" id="request-error" role="alert"></p>
   </section>
   <aside class="checklist" aria-labelledby="checklist-heading">
     <h2 id="checklist-heading">Before you drive</h2>
@@ -43,7 +44,7 @@
       <li><strong>UDP Port</strong> is <span class="mono">{{ udp_port }}</span>.</li>
       <li>Drive onto the track, then <strong>Check connection</strong>. It listens for up to 15 seconds and saves nothing.</li>
     </ol>
-    <p class="checklist__note">Analysed sessions live in <a href="{{ url_for('sessions') }}">Sessions</a>.</p>
+    <p class="checklist__note"><a href="{{ url_for('settings_page') }}#xbox-heading">Find this Mac’s IP address and Xbox settings</a>.</p>
   </aside>
 </div>
 <noscript><p class="notice">Enable JavaScript to control recording. Saved reports can still be browsed.</p></noscript>

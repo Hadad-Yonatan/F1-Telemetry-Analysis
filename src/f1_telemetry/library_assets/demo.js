@@ -17,7 +17,7 @@
   const runButton = get("demo-lap-run"), defaultButton = get("demo-lap-default");
   const ownKinds = new Set(["demo", "demo-reset"]);
   let data = null, job = null, pollTimer = null, sending = false, pending = null;
-  let reference = null, compare = new Set();
+  let reference = null, compare = new Set(), renderedLaps;
 
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
@@ -93,26 +93,39 @@
     if (!demo) return;
     const eligible = demo.laps.filter((lap) => lap.eligible).length;
     get("demo-laps-summary").textContent = `${demo.laps.length} laps · ${eligible} valid`;
-    rows.replaceChildren(...demo.laps.map((lap) => {
-      const number = lap.lap_number, isReference = reference === number;
-      const pick = el("input", {type: "radio", name: "demo-reference", value: String(number), checked: isReference,
-        disabled: !lap.eligible || busy(), "aria-label": `Use lap ${number} as the reference`});
-      pick.addEventListener("change", () => {
-        // The previous reference becomes a compared lap, so switching keeps every lap in view.
-        if (reference !== null && reference !== number) compare.add(reference);
-        reference = number;
-        compare.delete(number);
-        render();
-      });
-      const box = el("input", {type: "checkbox", value: String(number), checked: compare.has(number),
-        disabled: !lap.eligible || isReference || busy(), "aria-label": `Compare lap ${number}`});
-      box.addEventListener("change", () => { box.checked ? compare.add(number) : compare.delete(number); render(); });
-      return el("tr", {"data-lap": String(number), "data-eligible": String(lap.eligible)},
-        el("th", {scope: "row", text: `Lap ${number}`}),
-        el("td", {className: "num mono", "data-label": "Time", text: lap.lap_time || "No time"}),
-        el("td", {"data-label": "Eligibility", text: lap.explanation}),
-        el("td", {className: "lap-table__pick"}, pick), el("td", {className: "lap-table__pick"}, box));
-    }));
+    if (renderedLaps !== demo.laps) {
+      renderedLaps = demo.laps;
+      rows.replaceChildren(...demo.laps.map((lap) => {
+        const number = lap.lap_number;
+        const pick = el("input", {type: "radio", name: "demo-reference", value: String(number),
+          "aria-label": `Use lap ${number} as the reference`});
+        pick.addEventListener("change", () => {
+          if (reference !== null && reference !== number) compare.add(reference);
+          reference = number;
+          compare.delete(number);
+          render();
+        });
+        const box = el("input", {type: "checkbox", value: String(number), "aria-label": `Compare lap ${number}`});
+        box.addEventListener("change", () => { box.checked ? compare.add(number) : compare.delete(number); render(); });
+        return el("tr", {"data-lap": String(number), "data-eligible": String(lap.eligible)},
+          el("th", {scope: "row", text: `Lap ${number}`}),
+          el("td", {className: "num mono", "data-label": "Time", text: lap.lap_time || "No time"}),
+          el("td", {"data-label": "Eligibility", text: lap.explanation}),
+          el("td", {className: "lap-table__pick"}, el("label", {}, pick)),
+          el("td", {className: "lap-table__pick"}, el("label", {}, box)));
+      }));
+    }
+    const locked = busy();
+    for (const [index, row] of Array.from(rows.rows).entries()) {
+      const lap = demo.laps[index];
+      const isReference = reference === lap.lap_number;
+      const [radio, box] = row.querySelectorAll("input");
+      radio.checked = isReference;
+      radio.disabled = locked || !lap.eligible;
+      box.checked = compare.has(lap.lap_number);
+      box.disabled = radio.disabled || isReference;
+      row.dataset.role = isReference ? "reference" : box.checked ? "comparison" : "";
+    }
     const valid = reference !== null && compare.size > 0;
     const same = demo.reference_lap === reference && sorted().join(",") === demo.comparison_laps.join(",");
     selectionLine.textContent = !valid ? "Choose a reference lap and at least one lap to compare."
@@ -134,13 +147,18 @@
     if (job) schedule();
   }
 
+  const retry = get("demo-retry");
   async function load() {
+    retry.hidden = true;
+    root.dataset.state = "loading";
+    summary.textContent = "Loading demo…";
     try {
       adopt(await request("GET", "/api/app/v1/demo"));
       errorLine.textContent = "";
     } catch (error) {
       root.dataset.state = "error";
       summary.textContent = "Demo status unavailable.";
+      retry.hidden = false;
       errorLine.textContent = error.message;
     }
   }
@@ -221,5 +239,6 @@
       cancel.disabled = false;
     }
   });
+  retry.addEventListener("click", load);
   load();
 })();

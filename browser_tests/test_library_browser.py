@@ -60,6 +60,7 @@ class LibraryBrowserTests(unittest.TestCase):
         page.get_by_role("button", name="Filter sessions").click()
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
         page.get_by_role("link", name="Test Circuit").click()
+        page.get_by_text("Capture details", exact=True).click()
         self.assertTrue(page.get_by_text(str(UID), exact=True).is_visible())
         page.get_by_role("link", name="Lap 1", exact=True).click()
         self.assertTrue(page.get_by_role("heading", name="Lap 1", exact=True).is_visible())

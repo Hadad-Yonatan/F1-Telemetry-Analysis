@@ -4,7 +4,7 @@
 {% block title %}{{ name }} · Telemetry workspace · F1 25 Telemetry{% endblock %}
 {% block content %}
 <div class="page-head workspace-head">
-  <p class="crumbs"><a href="{{ links.crumb[0] }}">{{ links.crumb[1] }}</a></p>
+  {% if links.crumb[0] != links.back[0] %}<p class="crumbs"><a href="{{ links.crumb[0] }}">{{ links.crumb[1] }}</a></p>{% endif %}
   <h1 id="workspace-title">{{ name }}</h1>
   {%- set numbers = laps|map(attribute='number')|list %}
   <p class="lede" id="workspace-identity">{{ track }} ·
@@ -15,11 +15,12 @@
 </div>
 {#- App controls stay outside the report frame: the report cannot reach them. #}
 <nav class="workspace-controls" aria-label="Workspace">
+  <a class="btn btn--primary" href="#workspace-frame" id="workspace-chart-jump"{% if navigable %} data-frame-charts="{{ frame_url }}#charts-heading"{% endif %}>Inspect charts</a>
   <a class="btn" href="{{ links.back[0] }}">{{ links.back[1] }}</a>
   {%- if change_url %}
   <a class="btn" href="{{ change_url }}">Change laps</a>
   {%- endif %}
-  <a class="btn btn--primary" href="{{ links.download[0] }}" download="{{ links.download[1] }}">Download offline report</a>
+  <a class="btn btn--quiet" href="{{ links.download[0] }}" download="{{ links.download[1] }}">Download offline report</a>
 </nav>
 <section class="workspace-facts" id="workspace-facts" aria-labelledby="workspace-laps-caption"
          data-reference-lap="{{ reference if reference is not none else '' }}"
@@ -84,10 +85,11 @@
   </ul>
 </section>
 {% include "workspace_findings.html" %}
+<h2 id="workspace-charts-heading">Telemetry charts</h2>
+<p class="fine workspace-hint" id="workspace-chart-help">Use the arrow keys on a chart or the track map to move the cursor. Escape resets the view.</p>
 {% with channels = ("reference", "comparison", "delta") %}{% include "channel_key.html" %}{% endwith %}
-<iframe class="report-frame workspace-frame" id="workspace-frame" name="workspace-report" title="Driver analysis report"
+<iframe class="report-frame workspace-frame" id="workspace-frame" name="workspace-report" title="Driver analysis report" aria-describedby="workspace-chart-help"
         sandbox="allow-scripts allow-downloads" src="{{ frame_url }}"></iframe>
-<p class="fine workspace-hint">The report runs isolated from the app. Use Tab to move into it; arrow keys move the synchronized cursor on the charts and track map, and Escape resets the zoom.</p>
 {% include "workspace_evidence.html" %}
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='workspace.js') }}" defer></script>{% endblock %}

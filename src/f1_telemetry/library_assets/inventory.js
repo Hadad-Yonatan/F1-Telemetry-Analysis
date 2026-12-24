@@ -209,6 +209,10 @@
     summary.textContent = filtering()
       ? `${count(visible.length, "recording")} of ${grouped.format(items.length)} ${visible.length === 1 ? "matches" : "match"} these filters.`
       : `${count(items.length - archivedCount, "recording")}${archivedCount ? ` · ${grouped.format(archivedCount)} archived` : ""}.`;
+    const filterCount = get("inventory-filter-count");
+    const extraFilters = Number(Boolean(filters.state.value)) + Number(Boolean(filters.track.value)) + Number(filters.archived.value !== "active");
+    filterCount.hidden = !extraFilters;
+    filterCount.textContent = `${extraFilters} active`;
     list.replaceChildren();
     list.setAttribute("aria-busy", "false");
     root.dataset.state = items.length ? "ready" : "empty";

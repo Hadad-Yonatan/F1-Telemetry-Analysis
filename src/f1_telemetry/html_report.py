@@ -283,13 +283,14 @@ def render_html_report(
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#report-main">Skip to report</a>
   <header class="page-header">
     <div>
-      <p class="eyebrow">F1 25 telemetry</p>
       <h1>Driver analysis</h1>
       <p id="capture-name" class="capture-name"></p>
     </div>
-    <nav aria-label="Report files">
+    <nav aria-label="Report">
+      <a href="#charts-heading">Telemetry charts</a>
       <a href="analysis.json">Analysis JSON</a>
       <a href="report.md">Markdown report</a>
       <a id="csv-link" href="">Selected CSV</a>
@@ -297,11 +298,10 @@ def render_html_report(
     </nav>
   </header>
 
-  <main>
+  <main id="report-main" tabindex="-1">
     <section class="summary-card" aria-labelledby="session-heading">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">Session</p>
           <h2 id="session-heading">Capture and processing</h2>
         </div>
         <label class="comparison-picker">Comparison
@@ -324,7 +324,6 @@ def render_html_report(
 
     <section class="comparison-summary" aria-labelledby="comparison-heading">
       <div>
-        <p class="eyebrow">Selected comparison</p>
         <h2 id="comparison-heading"></h2>
       </div>
       <dl id="delta-summary" class="delta-grid"></dl>
@@ -333,14 +332,14 @@ def render_html_report(
     <div class="analysis-layout">
       <aside class="regions-card" aria-labelledby="regions-heading">
         <div class="section-heading compact">
-          <div><p class="eyebrow">Ranked differences</p><h2 id="regions-heading">Loss regions</h2></div>
+          <h2 id="regions-heading">Loss regions</h2>
         </div>
         <div id="regions" class="region-list"></div>
       </aside>
 
       <section class="charts-card" aria-labelledby="charts-heading">
         <div class="section-heading chart-heading">
-          <div><p class="eyebrow">Distance aligned</p><h2 id="charts-heading">Telemetry traces</h2></div>
+          <h2 id="charts-heading" tabindex="-1">Telemetry traces</h2>
           <button id="reset-zoom" type="button">Reset view</button>
         </div>
         <fieldset class="channel-controls">

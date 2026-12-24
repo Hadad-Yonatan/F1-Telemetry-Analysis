@@ -2,7 +2,7 @@
 {% block title %}Standalone report · F1 25 Telemetry{% endblock %}
 {% block content %}
 <p class="back-link"><a href="{{ url_for('session_page', bundle_id=bundle_id) }}">Back to session</a></p>
-<h1>Standalone report</h1>
+<div class="page-head"><h1>Standalone report</h1></div>
 <iframe class="report-frame" title="Driver analysis report" sandbox="allow-scripts allow-downloads"
         src="{{ url_for('artifact', bundle_id=bundle_id, name='report.html', embed=1) }}"></iframe>
 {% endblock %}

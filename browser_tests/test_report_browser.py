@@ -190,6 +190,14 @@ class HtmlReportBrowserTests(unittest.TestCase):
         )
         mobile_columns = mobile.locator(".analysis-layout").evaluate("node => getComputedStyle(node).gridTemplateColumns")
         self.assertNotIn(" ", mobile_columns)
+        speed_chart = mobile.get_by_role("img", name="Speed telemetry chart")
+        # Scale the plot to the container without squeezing the axis text.
+        self.assertAlmostEqual(speed_chart.evaluate("svg => svg.getScreenCTM().a"), 1, delta=0.01)
+        mobile.set_viewport_size({"width": 320, "height": 740})
+        mobile.wait_for_function("""() => {
+            const chart = document.querySelector('.telemetry-chart');
+            return Math.abs(chart.getScreenCTM().a - 1) < 0.01;
+        }""")
 
         for scheme in ("light", "dark"):
             mobile.emulate_media(color_scheme=scheme)

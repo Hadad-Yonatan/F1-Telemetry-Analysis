@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0b0d">
   <title>{% block title %}Sessions · F1 25 Telemetry{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='library.css') }}">
+  {% block styles %}{% endblock %}
 </head>
 {%- set endpoint = request.endpoint or '' %}
 {%- if endpoint == 'recording_page' %}{% set section = 'record' %}
@@ -35,7 +37,7 @@
   </header>
   {%- if app_shell and section != 'record' %}{% include "status_board.html" %}{% endif %}
   {%- if demo %}
-  <div class="demo-banner" id="demo-banner" role="note"><div class="shell demo-banner__row"><strong class="demo-banner__label">Synthetic demo — not real telemetry</strong><span>Generated on this Mac to show how the app works. It says nothing about real driving, cars, drivers or circuits.</span></div></div>
+  <div class="demo-banner" id="demo-banner" role="note"><div class="shell demo-banner__row"><strong class="demo-banner__label">Synthetic demo — not real telemetry</strong></div></div>
   {%- endif %}
   <main id="main" class="shell page" tabindex="-1">{% block content %}{% endblock %}</main>
   {%- if not app_shell %}

@@ -457,8 +457,7 @@ class AppCacheTests(unittest.TestCase):
         self.assertIn('id="cache-panel"', page)
         self.assertIn('data-key="cache"', page)
         self.assertIn("1 entry", page)
-        self.assertIn("Clearing deletes only these cache files. Recordings, analysis results, the session index "
-                      "and settings are not touched.", page)
+        self.assertIn("Clearing removes only derived cache files.", page)
         self.assertNotIn(str(self.root), json.dumps(self.settings()["cache"]))
 
 

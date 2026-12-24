@@ -2,11 +2,12 @@
 {% block title %}{{ title }} · F1 25 Telemetry{% endblock %}
 {% block content %}
 {% if session %}<p class="back-link"><a href="{{ url_for('session_page', bundle_id=session.bundle_id) }}">Back to session</a></p>{% endif %}
-<h1>{{ title }}</h1>
-{% if fingerprint %}<p><code>{{ fingerprint }}</code></p>{% endif %}
-<div class="scroll"><dl class="facts">
+<div class="page-head"><h1>{{ title }}</h1>
+{% if fingerprint %}<p class="lede path"><code>{{ fingerprint }}</code></p>{% endif %}
+</div>
+<dl class="facts detail-facts">
 {% for key, value in data.items() %}
   <div><dt>{{ key|replace('_', ' ')|capitalize }}</dt><dd>{% if value is mapping or (value is iterable and value is not string) %}<pre>{{ value|tojson(indent=2) }}</pre>{% elif value is none %}Unavailable{% else %}{{ value }}{% endif %}</dd></div>
 {% endfor %}
-</dl></div>
+</dl>
 {% endblock %}

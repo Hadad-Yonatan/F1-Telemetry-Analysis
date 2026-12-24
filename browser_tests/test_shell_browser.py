@@ -178,6 +178,21 @@ class ShellBrowserTests(unittest.TestCase):
         expect(page.get_by_role("status")).to_have_text("Recording saved", timeout=8000)
         self.assert_clean()
 
+    def test_mobile_status_keeps_the_last_connection_check_outcome(self):
+        self.runtime.connection_timeout = 2
+        page = self.page(390, 844, is_mobile=True, has_touch=True)
+        page.goto(self.base)
+        page.get_by_role("button", name="Check connection").tap()
+        expect(page.locator("#record-board")).to_have_attribute("data-state", "waiting")
+        self.nav(page, "Sessions")
+        meta = page.locator("#board-meta")
+        expect(meta).to_contain_text("Last: Connection timed out")
+        expect(meta).to_be_visible()
+        page.reload()
+        expect(meta).to_contain_text("Last: Connection timed out")
+        expect(meta).to_be_visible()
+        self.assert_clean()
+
     def test_navigation_keyboard_skip_link_and_focus(self):
         page = self.page(1280, 800)
         page.goto(self.base + "/sessions")
@@ -198,8 +213,8 @@ class ShellBrowserTests(unittest.TestCase):
         page.keyboard.press("Enter")
         expect(page).to_have_url(self.base + "/analysis")
         expect(page.locator('[aria-current="page"]')).to_have_text("Analysis")
-        expect(page.get_by_text("Nothing on this page runs an analysis.")).to_be_visible()
-        self.assertEqual(page.locator("main button, main form, main input, main select").count(), 0)
+        expect(page.get_by_role("heading", name="Analysed recordings")).to_be_visible()
+        self.assertEqual(page.locator("main :is(button, form, input, select):visible").count(), 0)
         self.assert_clean()
 
     def test_status_poller_survives_errors_missing_elements_and_server_restart(self):

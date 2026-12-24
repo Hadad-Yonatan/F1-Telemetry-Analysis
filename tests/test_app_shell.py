@@ -96,21 +96,20 @@ class AppShellTests(unittest.TestCase):
         frame = self.client.get(f"/reports/{self.bundle_id}").text
         self.assertIn('sandbox="allow-scripts allow-downloads"', frame)
 
-    def test_placeholders_are_truthful_and_contain_no_controls(self):
+    def test_analysis_index_lists_recordings_without_mutation_controls(self):
         analysis = self.client.get("/analysis").text
-        # Since Task 7 results open in the telemetry workspace; the page says so and still runs nothing.
-        self.assertIn("Each result opens in the telemetry workspace", analysis)
-        self.assertNotIn("not available here yet", analysis)
-        self.assertIn("Nothing on this page runs an analysis.", analysis)
+        self.assertIn("Analysed recordings", analysis)
+        self.assertIn('href="/sessions#recordings-heading"', analysis)
+        self.assertIn('id="lap-picker-retry" type="button" hidden', analysis)
+        self.assertNotIn('name="csrf-token"', analysis)
         # Settings hosts real controls since Task 9 (tests/test_app_settings.py).
         settings = self.client.get("/settings").text
         self.assertIn(f">{self.runtime.udp_port}<", settings)
         self.assertIn(str(self.runtime.root), settings)
         self.assertIn('href="/experiments"', settings)
-        for html in (analysis,):
-            main = html.split('<main', 1)[1]
-            for control in ("<form", "<input", "<select", "<button", "<textarea"):
-                self.assertNotIn(control, main)
+        main = analysis.split('<main', 1)[1]
+        for control in ("<form", "<input", "<select", "<textarea"):
+            self.assertNotIn(control, main)
 
     def test_status_snapshot_reflects_active_recording_and_last_operation(self):
         idle = self.client.get("/sessions").text
@@ -183,7 +182,7 @@ class AppShellTests(unittest.TestCase):
         active = self.client.get("/").text
         self.assertIn('id="record-board" data-state="waiting" data-kind="record"', active)
         self.assertRegex(active, r'id="record-plate">\s*<span class="rec-dot" aria-hidden="true"></span>Rec')
-        self.assertIn('id="state" role="status" aria-live="polite">Waiting for telemetry<', active)
+        self.assertRegex(active, r'id="state" role="status" aria-live="polite"[^>]*>Waiting for telemetry<')
         with patch.object(self.runtime, "status", side_effect=sqlite3.OperationalError("locked")):
             failed = self.client.get("/").text
         self.assertIn('id="record-board" data-state="unreachable"', failed)
