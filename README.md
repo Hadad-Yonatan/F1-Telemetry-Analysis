@@ -52,8 +52,8 @@ small database live under `data/`, which Git ignores.
 2. **Record.** Start recording, drive your Time Trial laps, then *Stop*.
    Refreshing or closing the page never stops a recording.
 3. **Browse.** **Sessions** lists every recording. Rename or archive them
-   (renaming never touches the file), and verify a recording before analysis.
-4. **Analyse.** Choose *Analyse*: the fastest valid lap becomes the reference and
+   under *More* (renaming never touches the file). The newest is first.
+4. **Analyse.** Choose *Analyse* (or *Verify and analyse* for a new recording): the fastest valid lap becomes the reference and
    every other valid lap is compared with it. Stages and elapsed time are shown;
    you can cancel until the result starts saving.
 5. **Choose laps.** On **Analysis**, open a recording to pick any valid lap as
@@ -122,9 +122,8 @@ circuit uses. A three-minute walkthrough is in
 
 - Packet layouts from [`f1-packets`](https://pypi.org/project/f1-packets/); web
   app built with [Flask](https://flask.palletsprojects.com/).
-- Fonts bundled under the SIL Open Font License: Atkinson Hyperlegible
-  (Braille Institute of America) and Barlow Condensed (The Barlow Project
-  Authors); the licence texts ship next to the font files.
+- Fonts bundled under the SIL Open Font License: Overpass (The Overpass
+  Project Authors); the licence text ships next to the font files.
 - F1 and F1 25 are trademarks of their owners. This is an independent hobby
   project, not affiliated with or endorsed by Formula 1, EA or Codemasters.
   Telemetry is the game's own UDP output.

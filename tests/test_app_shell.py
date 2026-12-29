@@ -20,7 +20,8 @@ APP_PAGES = {"/": "Record", "/sessions": "Sessions", "/analysis": "Analysis", "/
 
 
 def current_nav(html):
-    return re.findall(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', html)
+    # Each entry is a decorative icon followed by its visible label.
+    return re.findall(r'<a href="[^"]*" aria-current="page"><svg[^>]*aria-hidden="true".*?</svg>([^<]+)</a>', html, re.S)
 
 
 @unittest.skipUnless(find_spec("flask"), "requires optional library extra")
@@ -52,7 +53,7 @@ class AppShellTests(unittest.TestCase):
                 self.assertIn('<main id="main"', html)
                 for label in APP_PAGES.values():
                     self.assertIn(f">{label}</a>", html)
-                self.assertNotIn("Setup experiments</a></li>", html, "experiments stay out of primary navigation")
+                self.assertNotIn("Setup experiments</a></li>", html.split("<main")[0], "experiments stay out of primary navigation")
                 self.assertNotIn(str(self.runtime.library_database), html.split("<main")[0])
                 self.assertNotIn("Index: <code>", html)
 
@@ -226,8 +227,8 @@ class StandaloneLibraryShellTests(unittest.TestCase):
             self.assertEqual(current_nav(page.text), ["Sessions"])
             self.assertIn("Setup experiments</a>", page.text)
             self.assertIn(f"Index: <code>{database}</code>", page.text)
-            for name in ("library.css", "fonts/barlow-condensed-700-latin.woff2", "fonts/AtkinsonHyperlegible-Regular.woff2",
-                         "fonts/BarlowCondensed-OFL.txt", "fonts/AtkinsonHyperlegible-OFL.txt"):
+            for name in ("library.css", "fonts/overpass-latin.woff2", "fonts/overpass-latin-ext.woff2",
+                         "fonts/Overpass-OFL.txt"):
                 asset = client.get(f"/library_assets/{name}")
                 self.assertEqual(asset.status_code, 200, name)
                 asset.close()

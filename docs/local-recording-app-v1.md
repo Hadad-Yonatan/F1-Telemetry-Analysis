@@ -60,9 +60,9 @@ Xbox connection help, a storage summary and a verified session-index rebuild
 experiments pages, which are outside the primary Time Trial navigation.
 
 The visual system is documented in `DESIGN.md`. Fonts are bundled for offline
-use: Atkinson Hyperlegible (Braille Institute) and Barlow Condensed (The Barlow
-Project Authors, https://github.com/jpt/barlow), both under the SIL Open Font
-License 1.1; licence texts ship in `library_assets/fonts/`.
+use: Overpass (The Overpass Project Authors,
+https://github.com/RedHatOfficial/Overpass) under the SIL Open Font
+License 1.1; the licence text ships in `library_assets/fonts/`.
 
 ## Ownership and storage
 

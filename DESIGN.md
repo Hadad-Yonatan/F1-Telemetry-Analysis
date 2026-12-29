@@ -1,140 +1,83 @@
-# Design — F1 25 Telemetry local app
+# Design: F1 25 Telemetry local app
 
-Status: coordinator-approved direction (2026-12-02, delegated in-task authority).
-Source of truth for tokens: `src/f1_telemetry/library_assets/library.css`.
-Product truth lives in `PRODUCT.md`.
+Direction: **strip map** (2026-12-29). It replaces the earlier "pit board" look.
+Tokens live in `src/f1_telemetry/library_assets/library.css`; the report repeats the
+data colours and font in `html_assets/report.css`. Product truth is in `PRODUCT.md`.
 
-## Direction: "Pit board"
+## Direction
 
-The driver reads the app the way they read a pit board held over the wall: one
-terse, high-contrast state plate and a few large figures, legible at a glance
-between runs. It refuses the generic admin dashboard (side rail of icons, KPI
-cards, grey ground with one blue accent). The world lends only type, palette,
-density and one signature move; navigation, controls, tables and forms stay
-standard web components.
+A roadbook draws a route as a straight strip and marks what happens along it. The app
+does the same with a lap: one line per compared lap, drawn to distance, with a numbered
+block wherever time was lost. The number leads to the ranked list, and the list leads to
+the charts. Route-sign green carries navigation and the next action; the map sheet
+behind it stays quiet. Everything else is a standard web component.
 
-Mode: Operate. Scanability, consistent states and honest data outrank expression.
+Mode: Operate. Finding the next action and reading data outrank expression.
 
-## Signature move: the status board
+## Principles and acceptance criteria
 
-- A **plate** carries the state word: `Ready`, `● Rec`, `Check`, `Saved`,
-  `Passed`, `Timed out`, `Interrupted`, `Failed`, `Offline`, `Unknown`.
-  Uppercase, condensed, never longer than two words.
-- **Record** shows the full board: plate + human state, traffic line, a hero
-  elapsed figure, received/recorded packets, payload, saved file, then actions.
-- Every other full-app page shows a **slim strip** under the navigation with
-  the same plate, elapsed time, packet count, and a link back to Record. It is
-  read-only; mutations live only on Record.
-- The board's frame/strip colour carries state; the words always carry it too.
-
-| State | Plate | Frame / strip |
-|---|---|---|
-| idle | outline, secondary ink | neutral line |
-| waiting / connected / stopping / probe | outline, primary ink | live tint (recording) |
-| recording, receiving | filled `--live`, white text, pulsing dot | `--live` 2px |
-| recording, stale (>3 s silence) | still `● Rec` | `--attention` 2px; traffic line in attention ink |
-| busy (verify, analysis, index rebuild, demo, cache clearing holds the lease) | outline, primary ink; the work's own word (`Verify`, `Analyse`, `Index`, `Demo`, `Cache`, else `Busy`) | neutral line; the reason names only real cancel places |
-| saved / completed | filled `--done` | muted done |
-| timed out / interrupted / cancelled / unreachable | filled `--attention` | `--attention` |
-| error / buffer full | filled `--live` | `--live` |
+| Principle | Check |
+|---|---|
+| Show the answer beside its evidence | At 1200px and wider the ranked losses and the charts share the screen, and "Show on charts" leaves the reader's place in the list |
+| One obvious next action | At most one filled button per recording row; everything else is under More |
+| Newest first | A recording just saved is the first row of Sessions |
+| Truth over polish | No invented numbers, percentages or corner names; unknown reads `Unknown`, `Unavailable`, `No time` or `—`, never zero |
+| Nothing typed is lost | A rejected value stays in its field; status polling never rebuilds a list that has not changed |
+| Fits the space given | No sideways page scroll at 320, 390, 834, 1000 or 1440px; no number breaks across lines |
+| Works by keyboard and touch | Visible focus on every stop, never under the bottom bar; controls at least 36px high; body text at least 4.5:1 |
 
 ## Colour
 
-Strategy: restrained board palette plus state colours with fixed jobs.
-Dark is primary (desk beside a TV/monitor, often dim room); `prefers-color-scheme:
-light` swaps ground and ink. The masthead stays board-black in both schemes.
+Follows the OS light or dark setting. Colour never carries meaning alone.
 
-| Token | Dark | Light | Job |
+| Token | Light | Dark | Job |
 |---|---|---|---|
-| `--ground` | `#111317` | `#f2f3f5` | page ground, inputs |
-| `--plate` | `#181b20` | `#ffffff` | boards, panels, tables |
-| `--plate-2` | `#1f232a` | `#eceef1` | row hover |
-| `--line` / `--line-strong` | `#2a2f37` / `#414854` | `#d6dae0` / `#aeb5bf` | rules, outlines |
-| `--ink` / `--ink-2` | `#eef1f4` / `#aab2bd` | `#121418` / `#4b535e` | text / secondary |
-| `--mast` | `#0a0b0d` | same | masthead |
-| `--attention` / `--attention-ink` | `#ffd23f` / `#ffd23f` | `#ffd23f` / `#7a5300` | focus, current nav, warnings, step numbers |
-| `--live` / `--live-ink` | `#d92d27` / `#ff7a73` | `#d0211b` / `#b3150f` | recording, Stop, errors |
-| `--done` | `#3fcf7c` | `#18864a` | saved, passed |
-| `--reference` | `#57d9b6` | `#00735c` | reference lap channel |
-| `--comparison` | `#ff986f` | `#bc3908` | comparison lap channel |
-| `--delta` | `#d5a3ff` | `#6d28a8` | time delta channel |
-
-Channel colours are identical to the standalone report (`html_assets/report.css`)
-so the embedded report and app read as one system. Channels are always labelled
-by name. Measured contrast: body and secondary text 7–16:1; plate text ≥4.6:1.
+| `--ground` / `--surface` / `--sunken` | `#edf1ee` / `#ffffff` / `#e2e8e4` | `#101a1c` / `#18262a` / `#0b1315` | sheet, panels, wells |
+| `--ink` / `--ink-2` | `#14262b` / `#4a5c60` | `#edf4f2` / `#a9bab9` | text, secondary text |
+| `--sign` / `--accent-ink` | `#00573c` | `#00573c` / `#7fd6b0` | navigation and primary action / links |
+| `--live` | `#c4201b` | `#d4322b` | recording, Stop, errors |
+| `--warn` | `#f5c93b` | same | attention, demo banner |
+| `--reference` | `#0b5fb8` | `#6db3ff` | reference lap, thin line |
+| `--comparison` | `#b3360a` | `#ff9063` | comparison lap, thick line, loss blocks |
+| `--delta` | `#7a2fa8` | `#d2a2f5` | time difference |
 
 ## Type
 
-- **Barlow Condensed** 600/700 (bundled, OFL): headings, navigation, plates,
-  buttons, table headers and every figure. Figures are tabular.
-- **Atkinson Hyperlegible** 400/700 (bundled, OFL; also used by the report): body
-  text, labels, descriptions.
-- System monospace only for real data identifiers: filenames, dates, versions,
-  paths, hashes.
-- Scale: h1 `clamp(2.25rem, 4.5vw, 3.25rem)`; h2 1.5rem; hero elapsed
-  `clamp(3.75rem, 9vw, 6rem)` (4rem narrow); figures `clamp(1.5rem, 2.6vw, 2rem)`;
-  body 1rem/1.55; secondary .875–.9375rem. Body measure ≤ 70ch.
+Overpass (variable, bundled, SIL OFL), drawn from highway signs, for everything. Figures
+are tabular. System monospace only for paths and command options. U+00B7 is excluded
+from the font range because its kerning swallows the following space.
 
-## Formatting
+## Shell
 
-Elapsed `m:ss`, or `h:mm:ss` from one hour. Counts grouped (`12,858`). Payload in
-decimal units (`15.5 MB`; exact bytes in the tooltip). Operation start as local
-clock time. Modes as words (`Time Trial`). Unknown values read `Unavailable` or
-`—`, never zero.
+- 1200px and wider: green sidebar with labels and the recorder status at its foot.
+- 720 to 1199px: icon-and-label rail.
+- Below 720px: recorder status on top, four-item bottom bar. Scroll padding keeps
+  focused controls clear of the bar.
+- Recorder status is on every page except Record, is read-only and links to Record.
 
-## Layout and components
+## Components
 
-- Shell width `min(76rem, 100% − 2×gutter)`, gutter `clamp(1rem, 3vw, 2rem)`.
-- Masthead: brand left, primary nav right (Record, Sessions, Analysis,
-  Settings); current page has `aria-current="page"` and a 3px attention underline.
-  Below 640px the nav becomes an equal four-column row under the brand.
-- Skip link first in tab order; `main` is focusable.
-- Buttons: primary = ink plate with ground text (hover attention); secondary =
-  outline; Stop = live outline, filled live while an operation is active; quiet =
-  text. Minimum height 2.75rem.
-- Panels/boards radius 10px, inset 1px line; one soft shadow only on the Record
-  board. Tags (`Later update`, `Read-only for now`) are outlined, never buttons.
-- Tables sit in a plate with a scroll container; long first-column names wrap.
-- Sessions filters: a disclosure with an active-filter count in the full app;
-  expanded in the standalone library server.
-- Sessions in the full app starts with **Recordings** (the raw inventory): inline
-  search/state/track/show filters, a table with Unknown for unverified metadata,
-  state words (Unverified, Verifying, Verified, Invalid + reason, Interrupted,
-  Recording) and analysis words (Unanalysed, Analysis ready, Analysis failed).
-  A running verification shows an attention-framed panel with a `Verify` plate,
-  stage, elapsed time, record/byte counts (no percentage) and Cancel.
-- The Sessions operation panel names the running operation in its own words:
-  `Verify`, `Analyse` or `Index` plate ("Rebuilding the session index"), with
-  stage, elapsed time and that operation's own counts; an unknown operation reads
-  `Busy` with no Cancel. The Analysed sessions list refreshes in place when a
-  result or rebuild finishes and is `aria-busy` while it does.
-- Channel legends: the Analysis page carries the full key; Choose laps and the
-  Workspace carry a compact inline key (swatch + `Reference lap`, `Comparison
-  lap`, `Delta`) from one shared template. Names never change between pages.
-- Below 640px the Sessions tables (Recordings and Analysed sessions) stack one
-  block per row; each value keeps its column name, as the workspace tables do.
-- Loading states say what is loading in words (`Loading recordings…`), error
-  states say what failed and offer Try again or a reload link, disabled controls
-  stay visible at reduced opacity with `not-allowed`, and every focusable element
-  shows the 2px attention focus ring on keyboard focus.
-- Placeholders for later features state plainly what is not available and link
-  only to working features. No disabled fake controls.
+- **Buttons**: filled green = the next action; outline = alternative; text = minor;
+  filled red = Stop. While something runs, Stop is the only action on Record.
+- **Recording row**: name, track, when, state, results, one action, More (verify,
+  rename, archive). "Verify and analyse" runs both steps.
+- **Lap table**: official time, strip, sector and lap differences. The strip is hidden
+  from assistive technology because the ranked list beside it says the same in words.
+- **Tables** respond to their container, not the screen. Record-like tables stack with
+  labels; reference numbers (`numeric-table`) stay tables with a fixed first column.
+- **Detail pages** show named facts with units; raw stored values are in a disclosure.
+- **Messages** say what happened and what to do next, beside the control concerned.
+- **Report**: comparison summary, charts with map and cursor values, loss regions, then
+  supporting data. Saved reports are immutable, so older ones keep their old look.
 
 ## Motion
 
-One authored motion: the recording dot pulses (1.6s). State frames and nav
-underline ease over 200–300ms. `prefers-reduced-motion: reduce` removes all
-animation and transitions.
+The recording dot pulses; state changes ease over 150 to 200ms.
+`prefers-reduced-motion` removes both.
 
-## Launch
+## Constraints the design must keep
 
-The app opens from **Start F1 Telemetry.command** (see `docs/launcher-v1.md`);
-it has no splash or launch screen of its own. Quitting is a launcher action, not
-an app button, so an accidental click can never end a session.
-
-## Security constraints the design must keep
-
-Full-app pages load only same-origin scripts/fonts/styles (no inline script, no
-external requests). The report frame stays sandboxed without same-origin access.
-Render the CSRF token only on pages that host mutations (Record, and Sessions
-for recording rename/archive/verify); never add mutations to the status strip.
+Same-origin scripts, styles and fonts only; no inline script or style, so data geometry
+uses SVG attributes. The report frame stays sandboxed without same-origin access. The CSRF
+token appears only on pages that host changes, never because of the recorder status. No
+placeholder controls. Demo pages always carry "Synthetic demo — not real telemetry".

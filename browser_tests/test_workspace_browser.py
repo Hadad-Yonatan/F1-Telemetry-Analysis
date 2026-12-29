@@ -182,7 +182,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
     def test_map_charts_regions_and_reset_share_one_distance(self):
         bundle_id = self.motion_bundle()
         page = self.page(f"/workspace/{bundle_id}", 1280, 800)
-        expect(page.locator("#workspace-motion")).to_have_text("Track map available, synchronized with the charts.")
+        expect(page.locator("#workspace-motion")).to_have_count(0)  # only a missing map needs saying
         expect(page.get_by_role("link", name="Change laps")).to_have_count(0)
         frame = self.frame(page)
         charts = frame.get_by_label("Synchronized telemetry charts")
@@ -298,7 +298,9 @@ class WorkspaceBrowserTests(unittest.TestCase):
         expect(charts).to_have_attribute("data-cursor-distance", "200.000")
         expect(frame.locator('.region-item.selected')).to_have_attribute("data-region-index", "0")
         self.assert_charts_in_view(page)
-        self.assertEqual(page.evaluate("document.activeElement.id"), "workspace-frame")
+        # The charts sit beside the list, so the reader keeps their place in it.
+        expect(link).to_be_focused()
+        expect(link).to_have_attribute("aria-current", "true")
         self.assertEqual(page.evaluate("history.length"), history)
         # After the view changes, the same link works again, from the keyboard too.
         frame.get_by_role("button", name="Reset view").click()
@@ -313,6 +315,20 @@ class WorkspaceBrowserTests(unittest.TestCase):
         # Fragment navigation only: the frame fetched the verified report once and nothing else.
         self.assertEqual(len(self.frame_requests), 1)
         self.assert_clean(page, 1440)
+
+    def test_stacked_layout_moves_focus_to_the_charts_and_keeps_times_whole(self):
+        page = self.page(f"/workspace/{self.motion_bundle()}", 390, 844)
+        link = page.locator('section[data-comparison-lap="5"] li[data-region-index="0"] a[data-chart-link]')
+        link.click()
+        expect(self.frame(page).get_by_label("Synchronized telemetry charts")).to_have_attribute("data-range-start", "100.000")
+        # The list has scrolled away, so focus goes with the reader.
+        self.assertEqual(page.evaluate("document.activeElement.id"), "workspace-frame")
+        broken = page.evaluate("""() => [...document.querySelectorAll('.workspace-laps td.num')].filter((cell) => {
+            const range = document.createRange(); range.selectNodeContents(cell);
+            return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 2;
+        }).length""")
+        self.assertEqual(broken, 0)
+        self.assert_clean(page, 390)
 
     def test_links_work_without_the_workspace_script(self):
         bundle_id = self.motion_bundle()

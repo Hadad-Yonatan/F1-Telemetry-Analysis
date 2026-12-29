@@ -22,7 +22,7 @@ from werkzeug.serving import make_server
 from f1_telemetry.app_analysis import CaptureAnalysis, format_lap_time, lap_reason
 from f1_telemetry.app_inventory import CaptureInventory, analysed_recordings, result_labels
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime, TERMINAL, safe_path
-from f1_telemetry.app_settings import register_settings
+from f1_telemetry.app_settings import lan_address, register_settings
 from f1_telemetry.app_workspace import REPORT_NAVIGATION_MARKER, seconds
 from f1_telemetry.app_workspace import findings as workspace_findings
 from f1_telemetry.demo import DEMO_LABEL, DEMO_TRACK_LABEL, DemoJobs, demo_roots
@@ -183,7 +183,7 @@ def create_app(runtime: RecordingRuntime):
 
     @app.get("/")
     def recording_page():
-        return render_template("record.html", csrf_token=token, udp_port=runtime.udp_port)
+        return render_template("record.html", csrf_token=token, udp_port=runtime.udp_port, lan_address=lan_address())
 
     @app.get("/analysis")
     @app.get("/analysis/<capture_id>")
@@ -275,13 +275,17 @@ def create_app(runtime: RecordingRuntime):
         def chart_link(lap, index):
             return f"{frame_url}#comparison={lap}&region={index}" if navigable else None
 
+        shown = workspace_findings(comparisons, service.get_consistency(bundle_id), workspace_track(service, bundle_id),
+                                   chart_link, session.summary.track_length_m)
+        regions = {item["lap"]: item["regions"] for item in shown["comparisons"]}
+        for lap in laps:
+            lap["regions"] = regions.get(lap["number"], [])
         response_ = app.make_response(render_template(
             "workspace.html", session=session.summary, capture=capture, capture_lookup=lookup, change_url=change,
             reference=reference, reference_time=format_lap_time(times[reference]) if times.get(reference) else None,
             laps=laps, motion=service.get_motion(bundle_id), corners=bool(service.list_corners(bundle_id)),
             frame_url=frame_url, navigable=navigable, demo=demo, links=links,
-            findings=workspace_findings(comparisons, service.get_consistency(bundle_id),
-                                        workspace_track(service, bundle_id), chart_link)))
+            findings=shown))
         # Own-app scripts plus only same-origin frames; the frame itself keeps the artifact sandbox.
         response_.headers["Content-Security-Policy"] = APP_CSP + "; frame-src 'self'"
         return response_

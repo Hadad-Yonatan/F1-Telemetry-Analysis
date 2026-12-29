@@ -73,7 +73,8 @@ class AnalysisBrowserTests(unittest.TestCase):
 
     def verify(self, page, name):
         row = self.row(page, name)
-        row.get_by_role("button", name="Verify").click()
+        row.locator("summary").click()
+        row.get_by_role("button", name="Verify only").click()
         expect(row.locator(".state-tag").first).to_have_text("Verified", timeout=10000)
         page.locator("#inventory-message").evaluate("node => node.textContent = ''")
 
@@ -136,6 +137,29 @@ class AnalysisBrowserTests(unittest.TestCase):
         self.analyse_to_ready(page, "monza-hotlap.f1cap")
         self.analyse_to_ready(self.page(390, 844), "suzuka-hotlap.f1cap")
 
+    def test_one_press_verifies_then_analyses_a_new_recording(self):
+        page = self.page(390, 844)
+        row = self.row(page, "monza-hotlap.f1cap")
+        # One filled action per row; the rest waits under More.
+        expect(row.locator(".btn--primary")).to_have_count(1)
+        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        expect(page.locator("#inventory-message").get_by_role("link", name="Open analysis")).to_be_visible(timeout=30000)
+        expect(row.locator(".state-tag").first).to_have_text("Verified")
+        self.assert_clean(page)
+
+    def test_a_recording_that_fails_verification_is_not_analysed(self):
+        path = self.runtime.captures / "monza-hotlap.f1cap"
+        content = bytearray(path.read_bytes())
+        content[len(content) // 2] ^= 0xFF
+        path.write_bytes(content)
+        page = self.page()
+        row = self.row(page, "monza-hotlap.f1cap")
+        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        expect(row.locator(".state-tag").first).to_have_text("Invalid", timeout=10000)
+        expect(page.locator("#inventory-job")).to_be_hidden()
+        self.assertFalse((self.runtime.root / "analysis").exists() and any((self.runtime.root / "analysis").iterdir()))
+        self.assert_clean(page)
+
     def test_cancel_returns_the_recording_to_unanalysed(self):
         page = self.page()
         self.verify(page, "monza-hotlap.f1cap")
@@ -187,7 +211,7 @@ class AnalysisBrowserTests(unittest.TestCase):
         expect(practice.get_by_role("button", name="Analyse practice.f1cap")).to_have_count(0)
         unverified = self.row(page, "monza-hotlap.f1cap")
         expect(unverified).to_contain_text("Verify first")
-        expect(unverified.get_by_role("button", name="Analyse monza-hotlap.f1cap")).to_have_count(0)
+        expect(unverified.get_by_role("button", name="Analyse monza-hotlap.f1cap", exact=True)).to_have_count(0)
         self.assert_clean(page)
 
 

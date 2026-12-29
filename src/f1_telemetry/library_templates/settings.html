@@ -11,13 +11,16 @@
 <p class="notice" role="alert">Settings could not be read from local storage. Check permissions and restart the app.</p>
 {%- else %}
 {%- set port = settings.udp_port %}
-<nav class="section-nav" aria-label="Settings sections">
-  <a class="btn btn--quiet" href="#telemetry-heading">UDP port</a>
-  <a class="btn btn--quiet" href="#xbox-heading">Xbox setup</a>
-  <a class="btn btn--quiet" href="#storage-heading">Storage</a>
-  <a class="btn btn--quiet" href="#index-heading">Session index</a>
-  <a class="btn btn--quiet" href="#cache-heading">Analysis cache</a>
-</nav>
+<div class="settings-layout">
+<nav class="section-nav" aria-label="Settings sections"><ul>
+  <li><a href="#telemetry-heading">UDP port</a></li>
+  <li><a href="#xbox-heading">Xbox setup</a></li>
+  <li><a href="#storage-heading">Storage</a></li>
+  <li><a href="#index-heading">Session index</a></li>
+  <li><a href="#cache-heading">Analysis cache</a></li>
+  <li><a href="#experimental-heading">Setup experiments</a></li>
+</ul></nav>
+<div class="settings-sections">
 <section class="panel" aria-labelledby="telemetry-heading" id="settings-port" data-default="{{ settings.default_udp_port }}">
   <h2 id="telemetry-heading">Telemetry input</h2>
   <form class="port-form" id="port-form" novalidate>
@@ -45,14 +48,14 @@
     <li><span class="xbox-steps__key">UDP Broadcast Mode</span><span class="xbox-steps__value">Off</span></li>
     <li><span class="xbox-steps__key">UDP IP Address</span>
       {%- if settings.lan_address %}
-      <span class="xbox-steps__value mono" id="lan-address">{{ settings.lan_address }}</span>
+      <span class="xbox-steps__value" id="lan-address">{{ settings.lan_address }}</span>
       <span class="fine">This Mac’s address on its main network, found without contacting the internet. It can change after a restart or on another network.</span>
       {%- else %}
       <span class="xbox-steps__value" id="lan-address">Unknown</span>
       <span class="fine">This Mac’s network address could not be found locally. Open System Settings → Wi-Fi (or Network), choose Details next to the connected network, and use the IP address shown there.</span>
       {%- endif %}
     </li>
-    <li><span class="xbox-steps__key">UDP Port</span><span class="xbox-steps__value mono" id="port-echo">{{ port }}</span></li>
+    <li><span class="xbox-steps__key">UDP Port</span><span class="xbox-steps__value" id="port-echo">{{ port }}</span></li>
     <li><span class="xbox-steps__key">UDP Format</span><span class="xbox-steps__value">2025</span></li>
     <li><span class="xbox-steps__key">UDP Send Rate</span><span class="xbox-steps__value">Any rate</span>
       <span class="fine">The app records whatever rate the game sends; 60 Hz gives the most detailed traces.</span></li>
@@ -64,19 +67,19 @@
   <h2 id="storage-heading">Storage on this Mac</h2>
   <p class="fine">Data folder <code class="path">{{ data_root }}</code>. Nothing is uploaded. The app manages these folders; they can’t be changed here.</p>
   <div class="scroll table-wrap">
-    <table class="data-table storage-table" id="storage-table">
+    <table class="storage-table" id="storage-table">
       <thead><tr><th scope="col">Folder</th><th scope="col">Contents</th><th scope="col">Size</th></tr></thead>
       <tbody>
       {%- for item in settings.storage + [settings.cache] %}
         <tr data-key="{{ item.key }}" data-state="{{ item.state }}">
-          <th scope="row">{{ item.label }}<span class="fine mono">{{ item.folder }}/</span></th>
+          <th scope="row">{{ item.label }}<span class="fine">{{ item.folder }}/</span></th>
           {%- if item.state == "unreadable" %}
           <td colspan="2"><span class="storage-warning">Can’t be read. Check this folder’s permissions.</span></td>
           {%- else %}
           {%- set count = item["items"] %}
           <td>{% if not item.files %}Empty{% else %}{{ "{:,}".format(count) }} {{ item.item_label if count != 1 else (item.item_singular or item.item_label[:-1]) }}{% endif %}
             {%- if item.state == "incomplete" %}<span class="storage-warning">Some items can’t be read; totals are partial.</span>{% endif %}</td>
-          <td class="mono">{{ item.size_bytes|filesize }}</td>
+          <td>{{ item.size_bytes|filesize }}</td>
           {%- endif %}
         </tr>
       {%- endfor %}
@@ -131,11 +134,15 @@
 </section>
 {%- endif %}
 
-<section class="panel panel--quiet" aria-labelledby="experimental-heading">
+<section class="panel" aria-labelledby="experimental-heading">
   <h2 id="experimental-heading">Setup experiments</h2>
   <p>Compare indexed sessions recorded with different car setups.</p>
   <a class="btn" href="{{ url_for('experiments') }}">Setup experiments</a>
 </section>
+{%- if settings is not none %}
+</div>
+</div>
+{%- endif %}
 <noscript><p class="notice">Enable JavaScript to change the port, rebuild the index or clear the analysis cache.</p></noscript>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='settings.js') }}" defer></script>{% endblock %}

@@ -13,11 +13,11 @@
     <p class="findings-missing">{{ events.missing }}</p>
     {%- else %}
     <dl class="findings-counts">
-      <div><dt>Reference lap events</dt><dd class="mono" data-count="reference">{{ events.reference_count }}</dd></div>
-      <div><dt>Lap {{ comparison.lap }} events</dt><dd class="mono" data-count="comparison">{{ events.comparison_count }}</dd></div>
-      <div><dt>Matched pairs</dt><dd class="mono" data-count="matched">{{ events.matched_count }}</dd></div>
-      <div><dt>Only in the reference</dt><dd class="mono" data-count="unmatched-reference">{{ events.unmatched_reference }}</dd></div>
-      <div><dt>Only in lap {{ comparison.lap }}</dt><dd class="mono" data-count="unmatched-comparison">{{ events.unmatched_comparison }}</dd></div>
+      <div><dt>Reference lap events</dt><dd data-count="reference">{{ events.reference_count }}</dd></div>
+      <div><dt>Lap {{ comparison.lap }} events</dt><dd data-count="comparison">{{ events.comparison_count }}</dd></div>
+      <div><dt>Matched pairs</dt><dd data-count="matched">{{ events.matched_count }}</dd></div>
+      <div><dt>Only in the reference</dt><dd data-count="unmatched-reference">{{ events.unmatched_reference }}</dd></div>
+      <div><dt>Only in lap {{ comparison.lap }}</dt><dd data-count="unmatched-comparison">{{ events.unmatched_comparison }}</dd></div>
     </dl>
     {%- if not events.matches %}
     <p class="findings-none">No braking events were matched between these laps, so there are no event differences to show.</p>
@@ -28,7 +28,7 @@
       <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Reference lap {{ comparison.reference_lap }}</th><th scope="col" class="num">Lap {{ comparison.lap }}</th><th scope="col" class="num">Difference</th></tr></thead>
       <tbody>
       {%- for row in match.rows %}
-        <tr><th scope="row">{{ row.name }}</th><td class="num mono" data-label="Reference lap {{ comparison.reference_lap }}">{{ cell(row.reference) }}</td><td class="num mono" data-label="Lap {{ comparison.lap }}">{{ cell(row.comparison) }}</td><td class="num mono" data-label="Difference">{{ cell(row.difference) }}</td></tr>
+        <tr><th scope="row">{{ row.name }}</th><td class="num" data-label="Reference lap {{ comparison.reference_lap }}">{{ cell(row.reference) }}</td><td class="num" data-label="Lap {{ comparison.lap }}">{{ cell(row.comparison) }}</td><td class="num" data-label="Difference">{{ cell(row.difference) }}</td></tr>
       {%- endfor %}
       </tbody>
     </table></div>
@@ -50,7 +50,7 @@
       <thead><tr><th scope="col">Time</th><th scope="col" class="num">Laps</th><th scope="col" class="num">Median</th><th scope="col" class="num">MAD</th><th scope="col" class="num">Fastest</th><th scope="col" class="num">Slowest</th></tr></thead>
       <tbody>
       {%- for row in [dict(consistency.lap_time, name='Lap time')] + consistency.sectors %}
-        <tr><th scope="row">{{ row.name }}</th><td class="num mono" data-label="Laps">{{ row.count }}</td><td class="num mono" data-label="Median">{{ row.median }}</td><td class="num mono" data-label="MAD">{{ row.mad }}</td><td class="num mono" data-label="Fastest">{{ row.minimum }}</td><td class="num mono" data-label="Slowest">{{ row.maximum }}</td></tr>
+        <tr><th scope="row">{{ row.name }}</th><td class="num" data-label="Laps">{{ row.count }}</td><td class="num" data-label="Median">{{ row.median }}</td><td class="num" data-label="MAD">{{ row.mad }}</td><td class="num" data-label="Fastest">{{ row.minimum }}</td><td class="num" data-label="Slowest">{{ row.maximum }}</td></tr>
       {%- endfor %}
       </tbody>
     </table></div>
@@ -63,7 +63,7 @@
       <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Laps</th><th scope="col" class="num">Median</th><th scope="col" class="num">MAD</th><th scope="col" class="num">Lowest</th><th scope="col" class="num">Highest</th></tr></thead>
       <tbody>
       {%- for row in [dict(corner.duration, name='Time through the corner')] + corner.metrics %}
-        <tr><th scope="row">{{ row.name }}</th><td class="num mono" data-label="Laps">{{ row.count }}</td><td class="num mono" data-label="Median">{{ row.median }}</td><td class="num mono" data-label="MAD">{{ row.mad }}</td><td class="num mono" data-label="Lowest">{{ row.minimum }}</td><td class="num mono" data-label="Highest">{{ row.maximum }}</td></tr>
+        <tr><th scope="row">{{ row.name }}</th><td class="num" data-label="Laps">{{ row.count }}</td><td class="num" data-label="Median">{{ row.median }}</td><td class="num" data-label="MAD">{{ row.mad }}</td><td class="num" data-label="Lowest">{{ row.minimum }}</td><td class="num" data-label="Highest">{{ row.maximum }}</td></tr>
       {%- endfor %}
       </tbody>
     </table></div>

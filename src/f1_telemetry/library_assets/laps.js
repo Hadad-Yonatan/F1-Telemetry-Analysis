@@ -59,9 +59,16 @@
         summary.textContent = analysed.length
           ? `${analysed.length} analysed ${analysed.length === 1 ? "recording" : "recordings"}`
           : "Verify and analyse a Time Trial in Sessions to choose its laps here.";
-        list.replaceChildren(...analysed.map((item) => el("li", {},
-          el("a", {href: `/analysis/${encodeURIComponent(item.id)}`, text: item.display_name || item.basename}),
-          item.track ? el("span", {className: "result-list__meta", text: item.track}) : null)));
+        const order = (item) => Number(BigInt(item.created_unix_ns || "0") / 1000000n);
+        analysed.sort((a, b) => order(b) - order(a));
+        list.replaceChildren(...analysed.map((item) => {
+          const name = item.display_name || item.basename;
+          return el("li", {},
+            el("h3", {}, el("span", {className: "recording-list__name", text: name}), item.track ? el("span", {className: "cell-note", text: item.track}) : null),
+            el("ul", {className: "result-links", "aria-label": `Results for ${name}`}, ...item.results.map((result, index) =>
+              el("li", {}, sessionLink(result.bundle_id, result.label || (item.results.length > 1 ? `Analysis ${index + 1}` : "Open analysis"))))),
+            el("a", {className: "btn btn--small", href: `/analysis/${encodeURIComponent(item.id)}`, "aria-label": `Choose laps for ${name}`, text: "Choose laps"}));
+        }));
       } catch (error) {
         picker.dataset.state = "error";
         summary.textContent = `Recordings unavailable. ${error.message}`;
@@ -160,7 +167,7 @@
         box.addEventListener("change", () => choose(null, number));
         return el("tr", {"data-lap": String(number), "data-eligible": String(lap.eligible)},
           el("th", {scope: "row", text: `Lap ${number}`}),
-          lap.lap_time ? el("td", {className: "num mono", text: lap.lap_time})
+          lap.lap_time ? el("td", {className: "num", text: lap.lap_time})
             : el("td", {className: "num"}, el("span", {className: "unknown", text: "No time"})),
           el("td", {className: "state-cell"},
             el("span", {className: "state-tag", "data-state": lap.eligible ? "verified" : "invalid", text: lap.eligible ? "Eligible" : "Excluded"}),

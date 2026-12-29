@@ -109,7 +109,7 @@
         box.addEventListener("change", () => { box.checked ? compare.add(number) : compare.delete(number); render(); });
         return el("tr", {"data-lap": String(number), "data-eligible": String(lap.eligible)},
           el("th", {scope: "row", text: `Lap ${number}`}),
-          el("td", {className: "num mono", "data-label": "Time", text: lap.lap_time || "No time"}),
+          el("td", {className: "num", "data-label": "Time", text: lap.lap_time || "No time"}),
           el("td", {"data-label": "Eligibility", text: lap.explanation}),
           el("td", {className: "lap-table__pick"}, el("label", {}, pick)),
           el("td", {className: "lap-table__pick"}, el("label", {}, box)));

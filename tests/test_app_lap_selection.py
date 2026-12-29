@@ -284,7 +284,7 @@ class LapSelectionTests(unittest.TestCase):
         self.assertIn('name="csrf-token"', page.text)
         self.assertIn('data-capture="' + "a" * 32 + '"', page.text)
         self.assertIn("laps.js", page.text)
-        self.assertIn('aria-current="page">Analysis', page.text)
+        self.assertRegex(page.text, r'aria-current="page"><svg[^>]*>.*?</svg>Analysis</a>')
         self.assertEqual(self.client.get("/analysis/not-an-id").status_code, 404)
         index = self.client.get("/analysis").text
         self.assertNotIn('name="csrf-token"', index)

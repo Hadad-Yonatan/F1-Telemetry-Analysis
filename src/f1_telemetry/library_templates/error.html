@@ -6,7 +6,7 @@
   <p class="lede">{{ error.description }}</p>
 </div>
 <p class="actions">
-  {%- if app_shell %}<a class="btn btn--secondary" href="{{ url_for('recording_page') }}">Go to Record</a>{% endif -%}
+  {%- if app_shell %}<a class="btn" href="{{ url_for('recording_page') }}">Go to Record</a>{% endif -%}
   <a class="btn btn--primary" href="{{ url_for('sessions') }}">Go to Sessions</a>
 </p>
 {% endblock %}

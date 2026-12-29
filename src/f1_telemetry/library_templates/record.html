@@ -4,7 +4,6 @@
 <meta name="csrf-token" content="{{ csrf_token }}">
 <div class="page-head">
   <h1>Record a Time Trial</h1>
-  <p class="lede">Check your Xbox connection, then capture your laps.</p>
 </div>
 <div class="record-layout">
   {%- set job = app_status %}
@@ -25,7 +24,7 @@
       <button class="btn btn--stop" id="stop" type="button"{% if not active %} hidden{% endif %} disabled>Stop</button>
       <a class="btn btn--primary" id="record-saved" href="{{ url_for('sessions') }}#recordings-heading"{% if not job or job.state != 'saved' %} hidden{% endif %}>View recordings</a>
       <button class="btn btn--primary" id="record" type="button" disabled>Start recording</button>
-      <button class="btn btn--secondary" id="probe" type="button" disabled>Check connection</button>
+      <button class="btn" id="probe" type="button" disabled>Check connection</button>
     </div>
     <p class="board__error" id="request-error" role="alert"></p>
     <dl class="board__figures" id="counts" hidden>
@@ -38,13 +37,15 @@
   </section>
   <aside class="checklist" aria-labelledby="checklist-heading">
     <h2 id="checklist-heading">Before you drive</h2>
-    <ol>
-      <li><strong>UDP Telemetry</strong> is On in F1 25 telemetry settings.</li>
-      <li><strong>UDP IP Address</strong> is this Mac’s address on your home network.</li>
-      <li><strong>UDP Port</strong> is <span class="mono">{{ udp_port }}</span>.</li>
-      <li>Drive onto the track, then <strong>Check connection</strong>. It listens for up to 15 seconds and saves nothing.</li>
+    <ol class="steps">
+      <li>In F1 25, turn <strong>UDP Telemetry</strong> on.</li>
+      <li>Set the UDP IP address to
+        {%- if lan_address %} <strong id="record-lan">{{ lan_address }}</strong>, this Mac’s address.
+        {%- else %} this Mac’s address on your home network.{% endif %}</li>
+      <li>Set the UDP port to <strong>{{ udp_port }}</strong>.</li>
+      <li>Drive onto the track, then choose <strong>Check connection</strong>. It listens for up to 15 seconds and saves nothing.</li>
     </ol>
-    <p class="checklist__note"><a href="{{ url_for('settings_page') }}#xbox-heading">Find this Mac’s IP address and Xbox settings</a>.</p>
+    <a href="{{ url_for('settings_page') }}#xbox-heading">All Xbox settings</a>
   </aside>
 </div>
 <noscript><p class="notice">Enable JavaScript to control recording. Saved reports can still be browsed.</p></noscript>

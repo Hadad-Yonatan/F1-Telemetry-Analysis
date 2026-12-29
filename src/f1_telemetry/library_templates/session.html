@@ -1,110 +1,111 @@
 {% extends "base.html" %}
 {% set item = session.summary %}
-{% block title %}{{ item.track_name or ('Track ' ~ item.track_id) }} · Sessions · F1 25 Telemetry{% endblock %}
+{% set track = item.track_name or ('Track ' ~ item.track_id) %}
+{% set has_report = item.manifested and artifacts|selectattr('path', 'equalto', 'report.html')|list %}
+{% block title %}{{ track }} · Sessions · F1 25 Telemetry{% endblock %}
 {% block content %}
-<p class="back-link"><a href="{{ url_for('sessions') }}">Sessions</a></p>
 <div class="page-head page-head--split">
   <div>
-    <h1>{{ item.track_name or ('Track ' ~ item.track_id) }}</h1>
+    <p class="crumbs"><a href="{{ url_for('sessions') }}">Sessions</a></p>
+    <h1>{{ track }}</h1>
     <p class="lede path">{{ item.capture_basename }}</p>
   </div>
   <div class="page-head__actions">
-    {% if app_shell and item.manifested and artifacts|selectattr('path', 'equalto', 'report.html')|list %}<a class="btn btn--primary" href="{{ url_for('workspace_page', bundle_id=item.bundle_id) }}">Open telemetry workspace</a>
-    {% elif item.manifested and artifacts|selectattr('path', 'equalto', 'report.html')|list %}<a class="btn btn--primary" href="{{ url_for('report_page', bundle_id=item.bundle_id) }}">Open standalone report</a>{% endif %}
+    {% if app_shell and has_report %}<a class="btn btn--primary" href="{{ url_for('workspace_page', bundle_id=item.bundle_id) }}">Open telemetry workspace</a>
+    {% elif has_report %}<a class="btn btn--primary" href="{{ url_for('report_page', bundle_id=item.bundle_id) }}">Open standalone report</a>{% endif %}
   </div>
 </div>
-<details class="help-details">
-<summary>Capture details</summary>
-<dl class="facts facts--summary">
-  <div><dt>Session UID</dt><dd>{{ item.session_uid }}</dd></div>
-  <div><dt>Mode</dt><dd>{{ item.mode or 'Unavailable' }}</dd></div>
-  <div><dt>Algorithm</dt><dd>{{ item.algorithm_version }}</dd></div>
-  <div><dt>Bundle ID</dt><dd><code>{{ item.bundle_id }}</code></dd></div>
-</dl>
-</details>
 <h2>Laps</h2>
-<div class="scroll table-wrap" tabindex="0" role="region" aria-label="Session data table"><table>
-  <thead><tr><th scope="col">Lap</th><th scope="col">Official time (ms)</th><th scope="col">Status</th><th scope="col">Setup</th></tr></thead>
+<div class="table-wrap"><table class="stack-table">
+  <thead><tr><th scope="col">Lap</th><th scope="col" class="num">Official time</th><th scope="col">Status</th><th scope="col">Compared</th><th scope="col">Setup</th></tr></thead>
   <tbody>{% for lap in laps %}
+    {%- set comparison = comparisons|selectattr('comparison_lap', 'equalto', lap.number)|first %}
     <tr><th scope="row"><a href="{{ url_for('lap_detail', bundle_id=item.bundle_id, number=lap.number) }}">Lap {{ lap.number }}</a></th>
-      <td>{{ lap.official_lap_time_ms }}</td><td>{{ lap.details.reason }}</td>
-      <td>{% if lap.setup_fingerprint %}<a href="{{ url_for('setup_detail', fingerprint=lap.setup_fingerprint) }}">Setup {{ lap.setup_fingerprint[:12] }}</a>{% else %}Unavailable{% endif %}</td></tr>
+      <td class="num" data-label="Official time">{{ lap.official_lap_time_ms|lap_time }}</td><td data-label="Status">{{ lap.details.reason|capitalize }}</td>
+      <td data-label="Compared">{% if comparison %}<a href="{{ url_for('comparison_detail', bundle_id=item.bundle_id, number=lap.number) }}">Lap {{ comparison.comparison_lap }} vs {{ comparison.reference_lap }}</a>{% elif comparisons and comparisons[0].reference_lap == lap.number %}Reference{% else %}No{% endif %}</td>
+      <td data-label="Setup">{% if lap.setup_fingerprint %}<a href="{{ url_for('setup_detail', fingerprint=lap.setup_fingerprint) }}">Setup {{ lap.setup_fingerprint[:12] }}</a>{% else %}Unavailable{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table></div>
-<section aria-labelledby="consistency-heading">
+<section class="section" aria-labelledby="consistency-heading">
 <h2 id="consistency-heading">Lap consistency</h2>
 {% if consistency is none %}
 <p>Not indexed for this bundle.</p>
 {% else %}
-<p>{{ consistency.laps|length }} eligible laps · method {{ consistency.method_version }}.
-  <a href="{{ url_for('api_consistency', bundle_id=item.bundle_id) }}">Consistency API data</a>
-</p>
 {% if consistency.status == 'available' %}
-<div class="scroll table-wrap" tabindex="0" role="region" aria-label="Session data table"><table>
+<div class="table-wrap scroll"><table class="numeric-table">
   <caption>Official times (seconds)</caption>
-  <thead><tr><th scope="col">Metric</th><th scope="col">Minimum</th><th scope="col">Maximum</th><th scope="col">Median</th><th scope="col">MAD</th></tr></thead>
+  <thead><tr><th scope="col">Metric</th><th scope="col" class="num">Minimum</th><th scope="col" class="num">Maximum</th><th scope="col" class="num">Median</th><th scope="col" class="num">MAD</th></tr></thead>
   <tbody>{% for summary in [consistency.lap_time_s] + consistency.sector_times_s %}
   <tr><th scope="row">{{ 'Lap' if loop.first else ('Sector ' ~ loop.index0) }}</th>
-    {% for field in ('minimum', 'maximum', 'median', 'mad') %}<td>{{ '%.3f'|format(summary[field]) }}</td>{% endfor %}</tr>
+    {% for field, label in (('minimum', 'Minimum'), ('maximum', 'Maximum'), ('median', 'Median'), ('mad', 'MAD')) %}<td class="num" data-label="{{ label }}">{{ '%.3f'|format(summary[field]) }}</td>{% endfor %}</tr>
   {% endfor %}</tbody>
 </table></div>
 <p>Trend: {{ ('%+.3f'|format(consistency.trend.slope_s_per_attempt))|replace('-', '−') }} s per eligible attempt.</p>
 {% if consistency.corner_status == 'available' %}
-<div class="scroll table-wrap" tabindex="0" role="region" aria-label="Session data table"><table>
+<div class="table-wrap scroll"><table class="numeric-table">
   <caption>Corner durations and event availability</caption>
-  <thead><tr><th scope="col">Turn</th><th scope="col">Median duration (s)</th><th scope="col">Duration MAD (s)</th><th scope="col">Events</th></tr></thead>
+  <thead><tr><th scope="col">Turn</th><th scope="col" class="num">Median duration (s)</th><th scope="col" class="num">Duration MAD (s)</th><th scope="col">Events</th></tr></thead>
   <tbody>{% for corner in consistency.corners %}
   <tr><th scope="row">T{{ corner.turn_number }} · {{ corner.display_name }}</th>
-    <td>{{ '%.3f'|format(corner.duration_s.median) }}</td><td>{{ '%.3f'|format(corner.duration_s.mad) }}</td>
-    <td>{{ corner.event_status|capitalize }}</td></tr>
+    <td class="num" data-label="Median duration (s)">{{ '%.3f'|format(corner.duration_s.median) }}</td><td class="num" data-label="Duration MAD (s)">{{ '%.3f'|format(corner.duration_s.mad) }}</td>
+    <td data-label="Events">{{ corner.event_status|capitalize }}</td></tr>
   {% endfor %}</tbody>
 </table></div>
 {% else %}<p>Corner consistency is unavailable without a matching catalog.</p>{% endif %}
 {% else %}<p>Unavailable: at least three eligible laps are required.</p>{% endif %}
+<p class="fine">{{ consistency.laps|length }} eligible laps · MAD is the median absolute deviation · method {{ consistency.method_version }} ·
+  <a href="{{ url_for('api_consistency', bundle_id=item.bundle_id) }}">Consistency API data</a></p>
 {% endif %}
 </section>
-<section aria-labelledby="motion-heading">
+<section class="section" aria-labelledby="motion-heading">
 <h2 id="motion-heading">Motion and track map</h2>
 {% if motion is none %}
 <p>Not indexed for this bundle.</p>
 {% else %}
-<p>Reference: retained driving line from lap {{ motion.reference_lap }} · method {{ motion.method_version }}.
-  <a href="{{ url_for('api_motion', bundle_id=item.bundle_id) }}">Motion API data</a>
-</p>
-<p>{{ motion.coverage.joined_both }} exact frames include both optional streams.</p>
+<p>Reference driving line from lap {{ motion.reference_lap }}. {{ '{:,}'.format(motion.coverage.joined_both) }} exact frames include both optional streams.</p>
 {% if motion.transform is none %}<p>No usable reference timing-line anchor.</p>{% endif %}
 {% if motion.status == 'available' %}
   {% for comparison in motion.comparisons %}
   <details><summary>Motion for lap {{ comparison.lap_number }}</summary>
-    <div class="scroll table-wrap" tabindex="0" role="region" aria-label="Session data table"><table>
+    <div class="table-wrap"><table class="stack-table">
       <caption>Paired medians on the same valid distances</caption>
-      <thead><tr><th scope="col">Metric</th><th scope="col">Samples</th><th scope="col">Reference</th>
-      <th scope="col">Comparison</th><th scope="col">Paired difference</th></tr></thead>
+      <thead><tr><th scope="col">Metric</th><th scope="col" class="num">Samples</th><th scope="col" class="num">Reference</th>
+      <th scope="col" class="num">Comparison</th><th scope="col" class="num">Paired difference</th></tr></thead>
       <tbody>{% for metric in comparison.shared_metrics %}
-      <tr><th scope="row">{{ metric.metric|replace('_', ' ') }}</th><td>{{ metric.count }}</td>
-        {% for key in ('reference', 'comparison', 'difference') %}
-        <td>{{ '%.4f'|format(metric[key].median) if metric[key] is not none else '—' }}</td>
+      <tr><th scope="row">{{ metric.metric|replace('_', ' ')|capitalize }}</th><td class="num" data-label="Samples">{{ metric.count }}</td>
+        {% for key, label in (('reference', 'Reference'), ('comparison', 'Comparison'), ('difference', 'Paired difference')) %}
+        <td class="num" data-label="{{ label }}">{{ ('%.4f'|format(metric[key].median))|replace('-', '−') if metric[key] is not none else '—' }}</td>
         {% endfor %}</tr>
       {% endfor %}</tbody>
     </table></div>
   </details>
   {% endfor %}
 {% else %}<p>No shared valid motion samples.</p>{% endif %}
+<p class="fine">Method {{ motion.method_version }} · <a href="{{ url_for('api_motion', bundle_id=item.bundle_id) }}">Motion API data</a></p>
 {% endif %}
 </section>
-<h2>Comparisons</h2>
-<ul>{% for comparison in comparisons %}
-  <li><a href="{{ url_for('comparison_detail', bundle_id=item.bundle_id, number=comparison.comparison_lap) }}">Lap {{ comparison.comparison_lap }} vs {{ comparison.reference_lap }}</a></li>
-{% endfor %}</ul>
-<h2>Corners</h2>
-{% if corners %}<ul>{% for turn in corners %}
+<section class="section" aria-labelledby="corners-heading">
+<h2 id="corners-heading">Corners</h2>
+{% if corners %}<ul class="plain-list link-grid">{% for turn in corners %}
   <li><a href="{{ url_for('corner_detail', bundle_id=item.bundle_id, turn_id=turn.turn_id) }}">Turn {{ turn.number }} · {{ turn.display_name }}</a></li>
 {% endfor %}</ul>{% else %}<p>No indexed corner definition for this layout.</p>{% endif %}
-<h2>Bundle files</h2>
-<ul>{% for file in artifacts if app_shell or not item.manifested or file.path != 'report.html' %}
+</section>
+<section class="section" aria-labelledby="files-heading">
+<h2 id="files-heading">Files and identifiers</h2>
+<ul class="plain-list link-grid">{% for file in artifacts if app_shell or not item.manifested or file.path != 'report.html' %}
   <li>{% if not item.manifested %}{{ file.path }}{% elif file.path == 'report.html' %}
     <a href="{{ url_for('report_page', bundle_id=item.bundle_id) }}">Open standalone report</a>
   {% else %}<a href="{{ url_for('artifact', bundle_id=item.bundle_id, name=file.path) }}">{{ file.path }}</a>{% endif %}</li>
 {% endfor %}</ul>
 {% if not item.manifested %}<p>Legacy bundle files can be opened from disk. Regenerate the bundle with a manifest to open them here.</p>{% endif %}
+<details>
+<summary>Capture details</summary>
+<dl class="facts facts--detail">
+  <div><dt>Session UID</dt><dd>{{ item.session_uid }}</dd></div>
+  <div><dt>Mode</dt><dd>{{ item.mode|replace('-', ' ')|title if item.mode else 'Unavailable' }}</dd></div>
+  <div><dt>Algorithm</dt><dd>{{ item.algorithm_version }}</dd></div>
+  <div><dt>Bundle ID</dt><dd><code>{{ item.bundle_id }}</code></dd></div>
+</dl>
+</details>
+</section>
 {% endblock %}

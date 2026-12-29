@@ -107,7 +107,18 @@ def _value(text, reason):
     return {"value": text, "missing": None} if text is not None else _missing(reason)
 
 
-def _region(index, region, track, chart_link):
+def _strip(region, track_length_m, largest_loss_s):
+    """Where a loss region sits on the lap strip, in percent (display geometry, never a new measurement)."""
+    if not track_length_m or not largest_loss_s:
+        return None
+    start = min(max(region["start_distance_m"] / track_length_m, 0), 1)
+    end = min(max(region["end_distance_m"] / track_length_m, start), 1)
+    return {"x": round(start * 100, 2), "width": round((end - start) * 100, 2),
+            "middle": round((start + end) * 50, 2),
+            "height": round(max(region["time_loss_s"] / largest_loss_s, 0) * 100)}
+
+
+def _region(index, region, track, chart_link, strip=None):
     label = region_label(region, track)
     evidence = region.get("evidence") or {}
     rows = [
@@ -131,6 +142,7 @@ def _region(index, region, track, chart_link):
         "trace_rows": [{"name": name, "reference": ref or "Unavailable", "comparison": comp or "Unavailable",
                         "difference": diff or "Unavailable"} for name, ref, comp, diff in rows],
         "chart_link": chart_link,
+        "strip": strip,
     }
 
 
@@ -174,8 +186,9 @@ def _event_missing(metric):
     return "Not available because the analysis recorded no value."
 
 
-def _comparison(comparison, track, chart_link):
-    regions = [_region(index, region, track, chart_link(comparison["comparison_lap"], index))
+def _comparison(comparison, track, chart_link, track_length_m=None, largest_loss_s=None):
+    regions = [_region(index, region, track, chart_link(comparison["comparison_lap"], index),
+                       _strip(region, track_length_m, largest_loss_s))
                for index, region in enumerate(comparison.get("loss_regions") or ())]
     # Largest loss first; equal losses keep track order (the report's region order).
     ranked = sorted(regions, key=lambda item: (-item["loss_s"], item["index"]))
@@ -246,15 +259,17 @@ def _consistency(document):
     }
 
 
-def findings(comparisons, consistency, selected_track, chart_link):
+def findings(comparisons, consistency, selected_track, chart_link, track_length_m=None):
     """Overview, ranked loss regions and deeper evidence for one result.
 
     ``chart_link(comparison_lap, region_index)`` returns the frame URL that shows a
     region's chart range, or None when the report cannot be driven from outside.
     """
     track = track_definition(selected_track)
+    largest = max((region["time_loss_s"] for comparison in comparisons
+                   for region in comparison.get("loss_regions") or ()), default=None)
     return {
         "calibrated": track is not None,
-        "comparisons": [_comparison(comparison, track, chart_link) for comparison in comparisons],
+        "comparisons": [_comparison(comparison, track, chart_link, track_length_m, largest) for comparison in comparisons],
         "consistency": _consistency(consistency),
     }
