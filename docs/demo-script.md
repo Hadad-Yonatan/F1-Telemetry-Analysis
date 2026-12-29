@@ -14,14 +14,14 @@ and open http://127.0.0.1:8765). A fresh `data/` folder is fine.
 > Everything runs on this Mac. I don't have the Xbox here, so I'll use the
 > synthetic demo, which goes through exactly the same analysis pipeline."
 
-Show **Record** briefly: *Check connection*, the UDP port, and that nothing is
+Show **Record** briefly: *Check connection*, and that nothing is
 listening until you ask.
 
 ## 0:20 – Open the demo (25 s)
 
-1. Click **Sessions**, then **Open demo**.
+1. Click **Sessions**, then **Try the demo**.
 2. Point at the yellow banner: **Synthetic demo — not real telemetry**.
-3. Click **Open demo**. The panel shows the real stages ("Generating synthetic
+3. Click **Generate demo laps**. The panel shows the real stages ("Generating synthetic
    demo data", "Analysing laps", "Finishing") and elapsed time; it finishes in
    about a second.
 
@@ -39,26 +39,24 @@ On the demo page, read the lap table:
 
 > "Excluded laps always say why; the app never quietly drops them."
 
-## 1:10 – Inspect the workspace (45 s)
+## 1:10 – See where a lap lost time (45 s)
 
-1. Click **Open demo workspace**.
-2. Top: official lap times and sector differences against the reference (+ is
-   slower).
-3. **Where time was lost**: for each compared lap, the stretches where it fell
-   further behind, largest first, by sector and metre range (the fictional
-   circuit has no corner names).
-4. Click **Show on charts** on the first region. The embedded report zooms its
-   synchronized charts and track map to that stretch.
-5. Open **Trace evidence** under a region: speed, throttle and brake for both
-   laps, measured by the engine.
+1. Click **Open demo workspace**. Each tab is a compared lap with its difference
+   to the reference (+ is slower).
+2. **Where you lost time**: the stretches where this lap fell further behind,
+   largest first (the fictional circuit has no corner names, so by distance).
+3. Click the first one. The charts zoom to it, the map marks it, and brake point,
+   minimum speed and full throttle appear for both laps.
+4. Move along the charts, then click another lap: the same stretch stays in view.
+5. Press Escape for the full lap.
 
 > "These describe what the telemetry shows, not why, and there's no setup
-> advice. The report itself runs sandboxed and can be downloaded as one offline
-> HTML file."
+> advice. **More** has every other value and a report to download as one
+> offline HTML file."
 
 ## 1:55 – Choose a different reference (35 s)
 
-1. Click **Change laps** (or **Back to demo**).
+1. Click **Change laps** (or **Demo** above the title).
 2. Choose **lap 1** as the reference; tick laps 3 and 5 to compare, untick 2.
 3. Click **Analyse these laps**, wait a second, then **Open demo workspace**.
 
@@ -68,10 +66,10 @@ On the demo page, read the lap table:
 
 ## 2:30 – Reset and wrap up (20 s)
 
-1. **Back to demo** → **Reset demo**. Only the demo folder is removed.
+1. **Demo** → **Reset demo**. Only the demo folder is removed.
 2. Back on **Sessions**, your real recordings and results are unchanged.
 
 > "With the Xbox on the same network, it's Record, Stop, Analyse, and the same
-> workspace."
+> page."
 
 **Total: about 2 minutes 50 seconds.**

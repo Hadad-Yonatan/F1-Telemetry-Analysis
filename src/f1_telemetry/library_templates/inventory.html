@@ -1,32 +1,12 @@
 <section class="inventory" id="inventory" aria-labelledby="recordings-heading" data-state="loading">
-  <div class="section-head">
-    <h2 id="recordings-heading">Recordings</h2>
-    <p class="section-head__meta" id="inventory-summary" role="status">Loading recordings…</p>
+  <div class="list-head">
+    <h2 class="visually-hidden" id="recordings-heading">Recordings</h2>
+    <form id="inventory-filters" role="search" aria-label="Filter recordings">
+      <input id="inventory-search" name="recording" type="search" maxlength="120" autocomplete="off" aria-label="Search recordings" placeholder="Search name or track">
+      <label class="check" id="inventory-archived-option" hidden><input id="inventory-archived" name="archive" type="checkbox"> Show archived</label>
+    </form>
+    <p class="sub" id="inventory-summary" role="status">Loading recordings…</p>
   </div>
-  <form class="toolbar" id="inventory-filters" role="search" aria-label="Filter recordings">
-    <label class="toolbar__search">Search recordings <input id="inventory-search" name="recording" type="search" maxlength="120" autocomplete="off" placeholder="Name, file or track"></label>
-    <details id="inventory-filter-details">
-    <summary>Recording filters<span class="count-tag" id="inventory-filter-count" hidden></span></summary>
-    <div class="filters">
-    <div class="field"><label for="inventory-state">State</label><select id="inventory-state" name="state">
-      <option value="">Any state</option>
-      {%- for value, label in inventory_states %}
-      <option value="{{ value }}">{{ label }}</option>
-      {%- endfor %}
-    </select></div>
-    <div class="field"><label for="inventory-track">Track</label><select id="inventory-track" name="track">
-      <option value="">Any track</option>
-      <option value="unknown">Unknown</option>
-    </select></div>
-    <div class="field"><label for="inventory-archived">Show</label><select id="inventory-archived" name="archive">
-      <option value="active">Not archived</option>
-      <option value="archived">Archived</option>
-      <option value="all">All</option>
-    </select></div>
-    <div class="actions"><button class="btn" id="inventory-clear" type="reset">Clear filters</button><button class="btn btn--quiet" id="inventory-refresh" type="button">Refresh recordings</button></div>
-    </div>
-    </details>
-  </form>
   <div class="job-panel" id="inventory-job" hidden>
     <span class="plate" id="inventory-job-plate">Verify</span>
     <div class="job-panel__body">
@@ -38,9 +18,5 @@
   <p class="inventory__message" id="inventory-message" role="status" aria-live="polite"></p>
   <p class="board__error" id="inventory-error" role="alert"></p>
   <div id="inventory-list" aria-busy="true"></div>
-  <details>
-    <summary>How verification, names and archive work</summary>
-    <p>Verify checks every record and checksum, and a recording must pass it before analysis. Renaming or archiving changes the listing here. Recording files stay in their original location.</p>
-  </details>
   <noscript><p class="notice">Enable JavaScript to browse and organize recordings.</p></noscript>
 </section>

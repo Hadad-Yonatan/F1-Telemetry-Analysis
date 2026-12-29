@@ -11,22 +11,19 @@
     <p class="section-head__meta" id="analysed-count">{{ '{:,}'.format(result.total) }} analysed {{ 'session' if result.total == 1 else 'sessions' }} in the library{% if active_filters %} {{ 'matches' if result.total == 1 else 'match' }} these filters{% endif %}.</p>
     {%- endif %}
 {% endmacro %}
-<div class="page-head page-head--split">
+<div class="head">
   <div>
     <h1>Sessions</h1>
     {% if not app_shell %}{{ analysed_count() }}{% endif %}
   </div>
-  {%- if app_shell %}
-  <div class="page-head__actions"><a class="btn" id="open-demo" href="{{ url_for('demo_page') }}">Open demo</a></div>
-  {%- endif %}
 </div>
 {%- if app_shell %}
 {% include "inventory.html" %}
-<section class="section" aria-labelledby="analysed-heading">
-<div class="section-head">
-  <h2 id="analysed-heading">All analysis results</h2>
-  {{ analysed_count() }}
-</div>
+<p class="foot-links"><a id="open-demo" href="{{ url_for('demo_page') }}">Try the demo</a></p>
+{#- Everything in the library, including analyses imported without their recording. #}
+<details class="library" id="library"{% if active_filters or query.get('page') %} open{% endif %}>
+<summary id="analysed-heading">All saved analyses</summary>
+{{ analysed_count() }}
 {%- endif %}
 {#- The full app collapses filters behind a count; the standalone library keeps them expanded. #}
 <details class="filters-panel"{% if active_filters or not app_shell %} open{% endif %}>
@@ -87,6 +84,6 @@
 </nav>
 {% endif %}
 </div>
-{%- if app_shell %}</section>{% endif %}
+{%- if app_shell %}</details>{% endif %}
 {% endblock %}
 {% block scripts %}{% if app_shell %}<script src="{{ url_for('static', filename='inventory.js') }}" defer></script>{% endif %}{% endblock %}

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Error {{ error.code }} · F1 25 Telemetry{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="head">
   <h1>{{ {404: "Page unavailable", 403: "Access denied", 400: "Check the URL", 503: "App unavailable"}.get(error.code, "Couldn’t open this page") }}</h1>
-  <p class="lede">{{ error.description }}</p>
+  <p class="sub">{{ error.description }}</p>
 </div>
 <p class="actions">
   {%- if app_shell %}<a class="btn" href="{{ url_for('recording_page') }}">Go to Record</a>{% endif -%}

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Setup experiments · F1 25 Telemetry{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="head">
   {% if app_shell %}<p class="crumbs"><a href="{{ url_for('settings_page') }}#experimental-heading">Settings</a></p>{% endif %}
   <h1>Setup experiments</h1>
-  <p class="lede">Compare observed lap measurements across two car setups.</p>
+  <p class="sub">Compare observed lap measurements across two car setups.</p>
 </div>
 {% if rows %}
 <div class="panel"><ul class="result-list">{% for row in rows %}

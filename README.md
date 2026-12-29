@@ -3,11 +3,10 @@
 A local Mac app for F1 25 **Time Trial** telemetry. It records the game's UDP
 telemetry from an Xbox (or any device on the same network) without discarding a
 single packet, then compares your laps against a reference lap and shows where
-time was lost, with synchronized charts, a track map and plain-language
-findings. Everything runs on your Mac: no account, no cloud service, no network
+time was lost, with synchronized charts and a track map. Everything runs on your Mac: no account, no cloud service, no network
 access beyond the local UDP stream.
 
-![The telemetry workspace showing the synthetic demo](docs/images/workspace.png)
+![A lap compared with the reference, synthetic demo](docs/images/workspace.png)
 
 *All screenshots show the built-in synthetic demo, not real telemetry.*
 
@@ -52,18 +51,17 @@ small database live under `data/`, which Git ignores.
 2. **Record.** Start recording, drive your Time Trial laps, then *Stop*.
    Refreshing or closing the page never stops a recording.
 3. **Browse.** **Sessions** lists every recording. Rename or archive them
-   under *More* (renaming never touches the file). The newest is first.
+   in the ⋯ menu (renaming never touches the file). The newest is first.
 4. **Analyse.** Choose *Analyse* (or *Verify and analyse* for a new recording): the fastest valid lap becomes the reference and
    every other valid lap is compared with it. Stages and elapsed time are shown;
    you can cancel until the result starts saving.
-5. **Choose laps.** On **Analysis**, open a recording to pick any valid lap as
+5. **Choose laps.** *Change laps* (or *Choose laps* in the ⋯ menu) lets you pick any valid lap as
    the reference and which laps to compare. Excluded laps say why (invalid,
    unfinished, incomplete telemetry). Each choice becomes its own saved result.
-6. **Inspect.** The telemetry workspace shows the official lap and sector
-   differences, *Where time was lost* with *Show on charts* links, the full
-   interactive report (speed, delta, throttle, brake, steering, gear and the
-   track map, all synchronized) and deeper evidence such as braking events and
-   lap consistency. *Download offline report* saves a self-contained HTML file.
+6. **Inspect.** *Open* shows one lap against the reference: where it lost time,
+   largest first, beside time, speed, throttle, brake and gear. Click a loss (or
+   drag on a chart) to zoom, and switch laps to see the same stretch on another
+   one. *More* has every other value and a self-contained report to download.
 7. **Settings.** UDP port, Xbox connection help, storage summary and a verified
    rebuild of the session index ([details](docs/local-settings-v1.md)).
 
@@ -76,30 +74,25 @@ or demo build) runs at a time; anything else waits and says so.
 
 ## Try the demo (no Xbox needed)
 
-Open **Sessions** (or **Analysis**) and choose **Open demo**. The app generates
+Open **Sessions**, choose **Try the demo**, then *Generate demo laps*. The app generates
 a short Time Trial on a fictional circuit, checks it and analyses it with the
 same engine as a real recording, in about a second, with no network. The demo
 has five timed laps with a few deliberate mistakes: lap 3 is the fastest, lap 4
 is marked invalid for track limits and lap 6 is unfinished. From the demo page
-you can open the workspace, choose a different reference and comparison laps,
+you can open the analysis, choose a different reference and comparison laps,
 and *Reset demo* to remove it.
 
 Every demo page carries the banner **Synthetic demo — not real telemetry**. The
 demo is stored separately under `data/demo/` with its own index; your
-recordings, results and settings are never read or changed by it. Inside the
-embedded report the fictional circuit appears as "Track 99", an ID no real
+recordings, results and settings are never read or changed by it. Inside the downloaded report the fictional circuit appears as "Track 99", an ID no real
 circuit uses. A three-minute walkthrough is in
 [docs/demo-script.md](docs/demo-script.md); the engine is described in
 [docs/offline-demo-v1.md](docs/offline-demo-v1.md). Command-line equivalent:
 `python -m f1_telemetry.demo build|reset --data-dir data`.
 
-| Demo page | Findings |
+| Zoomed to one loss | Narrow screen |
 |---|---|
-| ![Synthetic demo page with lap choice](docs/images/demo.png) | ![Where time was lost, synthetic demo](docs/images/findings.png) |
-
-| Show on charts (inside the report) | Narrow screen |
-|---|---|
-| ![Report zoomed to a loss region, synthetic demo](docs/images/report.png) | ![Workspace at 390 px wide, synthetic demo](docs/images/workspace-mobile.png) |
+| ![Charts zoomed to a loss, synthetic demo](docs/images/loss.png) | ![The same page at 390 px wide, synthetic demo](docs/images/workspace-mobile.png) |
 
 ## Limits
 
@@ -109,7 +102,7 @@ circuit uses. A three-minute walkthrough is in
 - **Corner names only on calibrated layouts** (the circuits listed under
   *Compare valid laps*). Everywhere else loss regions are labelled by sector and
   metre range; metre labels are lap distance, not calibrated positions.
-- **No setup advice.** Findings describe what the telemetry shows, not why, and
+- **No setup advice.** The losses describe what the telemetry shows, not why, and
   never recommend setup changes.
 - **Validation status:** automated browser tests run in Chromium. Safari has not
   been tested automatically, and the full browser recording path has not yet been
@@ -296,7 +289,7 @@ declared setup changes across eligible laps from verified Time Trial bundles.
 
 See the [local recording app contract](docs/local-recording-app-v1.md) for
 startup options, interrupted-recording recovery and current boundaries, and the
-[telemetry workspace notes](docs/telemetry-workspace-v1.md) for the workspace.
+[analysis page notes](docs/telemetry-workspace-v1.md) for the page.
 The app keeps recordings in `data/captures` and operation metadata in
 `data/app/app.sqlite3`.
 

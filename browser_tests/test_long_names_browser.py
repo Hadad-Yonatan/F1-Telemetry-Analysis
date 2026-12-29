@@ -71,8 +71,7 @@ class LongNameBrowserTests(unittest.TestCase):
         return page
 
     def test_long_file_names_do_not_scroll_horizontally_at_390(self):
-        pages = (("analysis", "/analysis", "#lap-picker-list .recording-list__name"),
-                 ("sessions", "/sessions", None),
+        pages = (("sessions", "/sessions", ".name-cell__title"),
                  ("laps", f"/analysis/{self.capture_id}", None),
                  ("workspace", f"/workspace/{self.bundle_id}", None))
         for width, height in ((390, 844), (1440, 900)):
@@ -82,7 +81,7 @@ class LongNameBrowserTests(unittest.TestCase):
                     page.goto(self.base + path)
                     page.wait_for_load_state("networkidle")
                     if name_locator:
-                        expect(page.locator(name_locator)).to_have_text(NAME)
+                        expect(page.locator(name_locator)).to_have_text(NAME.removesuffix(".f1cap"))
                     else:
                         self.assertIn(NAME.split(".")[0], page.locator("main").inner_text())
                     if PROOF:

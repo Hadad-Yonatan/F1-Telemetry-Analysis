@@ -2,10 +2,10 @@
 {% block title %}Synthetic demo · F1 25 Telemetry{% endblock %}
 {% block content %}
 {%- if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
-<div class="page-head">
+<div class="head">
   <p class="crumbs"><a href="{{ url_for('sessions') }}">Sessions</a></p>
   <h1>Synthetic demo</h1>
-  <p class="lede">Compare laps on a fictional Time Trial circuit. No Xbox connection is needed.</p>
+  <p class="sub">Compare laps on a fictional Time Trial circuit. No Xbox connection is needed.</p>
 </div>
 <section class="panel lap-panel" id="demo" data-state="loading" aria-labelledby="demo-heading">
   <div class="section-head">

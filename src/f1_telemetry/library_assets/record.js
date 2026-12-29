@@ -80,9 +80,6 @@
     if (job) {
       get("elapsed").textContent = format.duration(job.elapsed_seconds);
       get("packets").textContent = format.count(job.packets_received);
-      get("records").textContent = format.count(job.records_written);
-      get("bytes").textContent = format.bytes(job.payload_bytes);
-      get("bytes").title = `${format.count(job.payload_bytes)} bytes`;
       get("filename").textContent = job.state === "saved" ? job.filename : job.kind === "probe" ? "Connection checks never save a file" : "Not saved yet";
     }
     plate();

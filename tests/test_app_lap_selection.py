@@ -278,18 +278,16 @@ class LapSelectionTests(unittest.TestCase):
         self.assertEqual(changed.status_code, 409)
         self.assertIn("changed since it was verified", changed.json["error"]["message"])
 
-    def test_lap_page_carries_the_token_and_the_index_stays_read_only(self):
+    def test_lap_page_carries_the_token_and_the_old_index_leads_to_sessions(self):
         page = self.client.get("/analysis/" + "a" * 32 + "?reference=2&compare=1,3")
         self.assertEqual(page.status_code, 200)
         self.assertIn('name="csrf-token"', page.text)
         self.assertIn('data-capture="' + "a" * 32 + '"', page.text)
         self.assertIn("laps.js", page.text)
-        self.assertRegex(page.text, r'aria-current="page"><svg[^>]*>.*?</svg>Analysis</a>')
+        self.assertIn('aria-current="page">Sessions</a>', page.text)
         self.assertEqual(self.client.get("/analysis/not-an-id").status_code, 404)
-        index = self.client.get("/analysis").text
-        self.assertNotIn('name="csrf-token"', index)
-        self.assertIn('id="lap-picker-list"', index)
-        self.assertNotIn('id="lap-form"', index)
+        index = self.client.get("/analysis")
+        self.assertEqual((index.status_code, index.headers["Location"]), (302, "/sessions"))
 
     def test_damaged_existing_result_is_rerun_instead_of_reused(self):
         capture, capture_id, _ = self.analysed()

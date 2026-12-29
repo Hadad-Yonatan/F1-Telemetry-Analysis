@@ -3,24 +3,13 @@
 {% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">{% endblock %}
 {% block content %}
 <meta name="csrf-token" content="{{ csrf_token }}">
-<div class="page-head">
+<div class="head">
   <h1>Settings</h1>
-  <p class="lede">Connect your Xbox and manage local telemetry data.</p>
 </div>
 {%- if settings is none %}
 <p class="notice" role="alert">Settings could not be read from local storage. Check permissions and restart the app.</p>
 {%- else %}
 {%- set port = settings.udp_port %}
-<div class="settings-layout">
-<nav class="section-nav" aria-label="Settings sections"><ul>
-  <li><a href="#telemetry-heading">UDP port</a></li>
-  <li><a href="#xbox-heading">Xbox setup</a></li>
-  <li><a href="#storage-heading">Storage</a></li>
-  <li><a href="#index-heading">Session index</a></li>
-  <li><a href="#cache-heading">Analysis cache</a></li>
-  <li><a href="#experimental-heading">Setup experiments</a></li>
-</ul></nav>
-<div class="settings-sections">
 <section class="panel" aria-labelledby="telemetry-heading" id="settings-port" data-default="{{ settings.default_udp_port }}">
   <h2 id="telemetry-heading">Telemetry input</h2>
   <form class="port-form" id="port-form" novalidate>
@@ -63,6 +52,7 @@
   <p class="fine">Keep the Xbox and this Mac on the same non-guest network, allow the traffic through the macOS firewall or VPN software, and close other telemetry apps using this port. Then use <a href="{{ url_for('recording_page') }}">Check connection</a> with the car on track.</p>
 </section>
 
+<details class="maintenance" id="maintenance"{% if settings.rebuild or settings.cache_clear %} open{% endif %}><summary>Storage and maintenance</summary>
 <section class="panel" aria-labelledby="storage-heading">
   <h2 id="storage-heading">Storage on this Mac</h2>
   <p class="fine">Data folder <code class="path">{{ data_root }}</code>. Nothing is uploaded. The app manages these folders; they can’t be changed here.</p>
@@ -132,17 +122,10 @@
   </div>
   <p class="form-message" id="cache-error" role="alert"></p>
 </section>
+</details>
 {%- endif %}
 
-<section class="panel" aria-labelledby="experimental-heading">
-  <h2 id="experimental-heading">Setup experiments</h2>
-  <p>Compare indexed sessions recorded with different car setups.</p>
-  <a class="btn" href="{{ url_for('experiments') }}">Setup experiments</a>
-</section>
-{%- if settings is not none %}
-</div>
-</div>
-{%- endif %}
+<p><a href="{{ url_for('experiments') }}">Setup experiments</a></p>
 <noscript><p class="notice">Enable JavaScript to change the port, rebuild the index or clear the analysis cache.</p></noscript>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='settings.js') }}" defer></script>{% endblock %}

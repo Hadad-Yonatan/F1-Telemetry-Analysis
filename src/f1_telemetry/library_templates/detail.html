@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · F1 25 Telemetry{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="head">
   {% if back %}<p class="crumbs"><a href="{{ back[0] }}">{{ back[1] }}</a></p>{% endif %}
   <h1>{{ title }}</h1>
-  {% if fingerprint %}<p class="lede path"><code>{{ fingerprint }}</code></p>{% endif %}
+  {% if fingerprint %}<p class="sub path"><code>{{ fingerprint }}</code></p>{% endif %}
 </div>
 <dl class="facts facts--detail">
 {% for label, value in facts %}

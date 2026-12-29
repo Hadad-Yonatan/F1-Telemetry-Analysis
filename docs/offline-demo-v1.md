@@ -165,7 +165,7 @@ it goes through the app's existing `/api/app/v1` guards (loopback `Host`, same
 | `POST /api/app/v1/demo` `{request_id}` | Build the default demo (job kind `demo`) |
 | `POST /api/app/v1/demo` `{request_id, reference_lap, comparison_laps}` | Rebuild with chosen laps |
 | `POST /api/app/v1/demo/reset` `{request_id}` | Remove `<data root>/demo` (job kind `demo-reset`) |
-| `GET /demo/workspace` | The normal telemetry workspace, reading only the demo index |
+| `GET /demo/workspace` | The normal analysis page, reading only the demo index |
 | `GET /demo/artifacts/<bundle id>/<name>` | Demo artifacts, same sandbox CSP and download rules |
 
 Status and cancel use the existing `GET /api/app/v1/jobs/<id>` and
@@ -183,10 +183,8 @@ symlinked or damaged demo reads as "no demo" until Open demo rebuilds it.
 Labels: every demo page carries the banner "Synthetic demo — not real
 telemetry", the workspace is titled "Synthetic demo session" and names the
 circuit "Synthetic demo circuit (fictional)" instead of "Track 99", and the
-downloaded report is named `synthetic-demo-report.html`. The embedded report is
-the unchanged production report, so inside it the track still reads "Track 99"
-and the file `synthetic-demo-time-trial.f1cap`; the workspace says so next to
-it. Sessions describes a running demo job as "Building the synthetic demo".
+downloaded report is named `synthetic-demo-report.html`. The downloaded report is the unchanged production report, so inside it the track still
+reads "Track 99" and the file `synthetic-demo-time-trial.f1cap`. Sessions describes a running demo job as "Building the synthetic demo".
 While a demo build or reset holds the lease, the header and Record say so: a
 build can be cancelled in Sessions or on the Demo page; a reset can't be
 cancelled. A refused recording or connection check says the same.

@@ -102,9 +102,9 @@ class FinalUiBrowserTests(unittest.TestCase):
 
     def test_every_main_page_at_three_sizes(self):
         capture_id, bundle_id = self.analysed()
-        pages = (("record", "/", "Record a Time Trial"), ("sessions", "/sessions", "Sessions"),
-                 ("analysis", "/analysis", "Analysis"), ("choose-laps", f"/analysis/{capture_id}", None),
-                 ("workspace", f"/workspace/{bundle_id}", "monza-hotlap.f1cap"))
+        pages = (("record", "/", "Record"), ("sessions", "/sessions", "Sessions"),
+                 ("choose-laps", f"/analysis/{capture_id}", None),
+                 ("workspace", f"/workspace/{bundle_id}", "monza-hotlap"))
         for width, height in SIZES:
             for name, path, heading in pages:
                 with self.subTest(width=width, page=name):
@@ -114,28 +114,17 @@ class FinalUiBrowserTests(unittest.TestCase):
                         expect(page.get_by_role("heading", level=1)).to_have_text(heading)
                     if name == "sessions":
                         expect(page.locator("#inventory")).to_have_attribute("data-state", re.compile("ready|empty"))
-                    if name == "analysis":
-                        expect(page.locator("#lap-picker")).not_to_have_attribute("data-state", "loading")
                     if name == "choose-laps":
                         expect(page.locator("#lap-choice")).to_have_attribute("data-state", "ready")
                     if name == "workspace":
-                        expect(page.frame_locator("#workspace-frame").locator(".telemetry-chart").first).to_be_visible()
-                    if name in ("choose-laps", "workspace", "analysis"):
-                        # Channel legends use the same names wherever they appear.
-                        legend = page.locator(".channel-key").first
-                        expect(legend.locator(".channel--reference")).to_contain_text("Reference lap")
-                        expect(legend.locator(".channel--comparison")).to_contain_text("Comparison lap")
+                        expect(page.locator(".chart path.line--lap")).to_have_count(5)
                     page.wait_for_load_state("networkidle")
                     self.screenshot(page, name, width)
-                    if name == "workspace" and SCREENSHOTS:
-                        # Full-page captures leave the isolated report frame blank; show it in the viewport too.
-                        page.locator("#workspace-frame").scroll_into_view_if_needed()
-                        page.screenshot(path=str(Path(SCREENSHOTS) / f"task10-workspace-frame-{width}.png"))
                     self.assert_clean(page, width)
 
     def test_keyboard_focus_is_visible_and_reduced_motion_stills_every_page(self):
         capture_id, bundle_id = self.analysed()
-        for path in ("/", "/sessions", "/analysis", f"/analysis/{capture_id}", f"/workspace/{bundle_id}", "/missing"):
+        for path in ("/", "/sessions", f"/analysis/{capture_id}", f"/workspace/{bundle_id}", "/missing"):
             with self.subTest(path=path):
                 page = self.page(reduced_motion="reduce")
                 page.goto(self.base + path)
@@ -188,8 +177,9 @@ class FinalUiBrowserTests(unittest.TestCase):
         expect(meta).to_have_text("Verifying and indexing results · 0:04 · 1 of 3 results checked")
         expect(page.get_by_role("button", name="Cancel rebuild")).to_be_visible()
         row = page.locator("#inventory-list tbody tr")
-        expect(row).to_contain_text("Verified")
+        expect(row).to_have_attribute("data-integrity", "verified")
         expect(row).not_to_contain_text("Verifying")
+        page.locator("#library > summary").click()
         expect(page.locator("#analysed-count")).to_have_text("0 analysed sessions in the library.")
         self.screenshot(page, "sessions-rebuilding", 1440)
         # A result appears while the rebuild runs; when it finishes, the list refreshes in place.
@@ -217,6 +207,7 @@ class FinalUiBrowserTests(unittest.TestCase):
         page.locator("#inventory-list .row-more > summary").click()
         page.get_by_role("button", name=re.compile("^Verify again")).click()
         expect(page.locator("#analysed-stale")).to_contain_text("This list may be out of date.")
+        page.locator("#library > summary").click()
         expect(page.locator("#analysed-stale").get_by_role("link", name="Reload this list")).to_have_attribute("href", "/sessions")
         expect(page.locator("#analysed-results")).to_have_attribute("aria-busy", "false")
         self.assert_clean(page, 1440)

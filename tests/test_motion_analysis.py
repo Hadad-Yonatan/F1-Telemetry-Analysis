@@ -134,8 +134,9 @@ class MotionAnalysisTests(unittest.TestCase):
         self.assertEqual(metric.count, len(grid))
         self.assertEqual(metric.comparison.median, 4.0)
         svg = track_map_svg(result, {5})
-        self.assertIn(b"M4.000000,-0.000000 M4.000000,-20.000000 L4.000000,-40.000000", svg)
-        self.assertIn(b"M0.000000,-0.000000 L0.000000,-20.000000", svg)
+        # Stored x runs to the driver's left (the game's z points south), so left is drawn on the left.
+        self.assertIn(b"M-4.000000,-0.000000 M-4.000000,-20.000000 L-4.000000,-40.000000", svg)
+        self.assertIn(b"M-0.000000,-0.000000 L-0.000000,-20.000000", svg)
 
     def test_start_line_interpolation_uses_total_distance_and_rejects_flashback(self):
         before = replace(make_sample(9, 2, 999, 100, 90), total_distance=101, session_time=1.0)

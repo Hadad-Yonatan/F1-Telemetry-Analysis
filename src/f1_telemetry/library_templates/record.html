@@ -2,8 +2,8 @@
 {% block title %}Record · F1 25 Telemetry{% endblock %}
 {% block content %}
 <meta name="csrf-token" content="{{ csrf_token }}">
-<div class="page-head">
-  <h1>Record a Time Trial</h1>
+<div class="head">
+  <h1>Record</h1>
 </div>
 <div class="record-layout">
   {%- set job = app_status %}
@@ -29,24 +29,16 @@
     <p class="board__error" id="request-error" role="alert"></p>
     <dl class="board__figures" id="counts" hidden>
       <div class="figure figure--hero"><dt>Elapsed</dt><dd id="elapsed"></dd></div>
-      <div class="figure"><dt>Received packets</dt><dd id="packets"></dd></div>
-      <div class="figure"><dt>Recorded packets</dt><dd id="records"></dd></div>
-      <div class="figure"><dt>Payload</dt><dd id="bytes"></dd></div>
+      <div class="figure"><dt>Packets</dt><dd id="packets"></dd></div>
       <div class="figure figure--wide"><dt>Saved file</dt><dd id="filename"></dd></div>
     </dl>
   </section>
-  <aside class="checklist" aria-labelledby="checklist-heading">
-    <h2 id="checklist-heading">Before you drive</h2>
-    <ol class="steps">
-      <li>In F1 25, turn <strong>UDP Telemetry</strong> on.</li>
-      <li>Set the UDP IP address to
-        {%- if lan_address %} <strong id="record-lan">{{ lan_address }}</strong>, this Mac’s address.
-        {%- else %} this Mac’s address on your home network.{% endif %}</li>
-      <li>Set the UDP port to <strong>{{ udp_port }}</strong>.</li>
-      <li>Drive onto the track, then choose <strong>Check connection</strong>. It listens for up to 15 seconds and saves nothing.</li>
-    </ol>
+  <details class="checklist">
+    <summary>First time? Set up the Xbox</summary>
+    <p>In F1 25, open Telemetry Settings: turn <strong>UDP Telemetry</strong> on, set the IP address to
+      {% if lan_address %}<strong id="record-lan">{{ lan_address }}</strong>{% else %}this Mac’s address on your home network{% endif %} and the port to <strong>{{ udp_port }}</strong>. Then drive onto the track and check the connection.</p>
     <a href="{{ url_for('settings_page') }}#xbox-heading">All Xbox settings</a>
-  </aside>
+  </details>
 </div>
 <noscript><p class="notice">Enable JavaScript to control recording. Saved reports can still be browsed.</p></noscript>
 {% endblock %}

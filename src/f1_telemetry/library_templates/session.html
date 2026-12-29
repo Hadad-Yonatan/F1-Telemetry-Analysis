@@ -4,14 +4,14 @@
 {% set has_report = item.manifested and artifacts|selectattr('path', 'equalto', 'report.html')|list %}
 {% block title %}{{ track }} · Sessions · F1 25 Telemetry{% endblock %}
 {% block content %}
-<div class="page-head page-head--split">
+<div class="head">
   <div>
     <p class="crumbs"><a href="{{ url_for('sessions') }}">Sessions</a></p>
     <h1>{{ track }}</h1>
-    <p class="lede path">{{ item.capture_basename }}</p>
+    <p class="sub path">{{ item.capture_basename }}</p>
   </div>
-  <div class="page-head__actions">
-    {% if app_shell and has_report %}<a class="btn btn--primary" href="{{ url_for('workspace_page', bundle_id=item.bundle_id) }}">Open telemetry workspace</a>
+  <div class="head__actions">
+    {% if app_shell and has_report %}<a class="btn btn--primary" href="{{ url_for('workspace_page', bundle_id=item.bundle_id) }}">Open analysis</a>
     {% elif has_report %}<a class="btn btn--primary" href="{{ url_for('report_page', bundle_id=item.bundle_id) }}">Open standalone report</a>{% endif %}
   </div>
 </div>

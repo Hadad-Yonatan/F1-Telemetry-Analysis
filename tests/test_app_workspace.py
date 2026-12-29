@@ -1,4 +1,4 @@
-"""The telemetry workspace: one analysis result with app controls around the sandboxed report."""
+"""The analysis page: one compared lap at a time, where it lost time, and its chart data."""
 
 import json
 import os
@@ -12,47 +12,66 @@ from pathlib import Path
 from unittest.mock import patch
 
 from f1_telemetry import app_analysis
-from f1_telemetry.app_runtime import TERMINAL, RecordingRuntime
+from f1_telemetry.app_runtime import TERMINAL, AppError, RecordingRuntime
 from tests.test_app_lap_selection import write_laps
 from tests.test_app_runtime import free_port, wait_for
 
 
-class Page(HTMLParser):
-    """Just enough structure to read the workspace like a browser would."""
+class Node:
+    def __init__(self, tag, attrs, parent):
+        self.tag, self.attrs, self.parent, self.children, self.parts = tag, attrs, parent, [], []
+
+    @property
+    def text(self):
+        return " ".join("".join(self.parts).split())
+
+    def all(self, tag=None, **wanted):
+        found = []
+        for child in self.children:
+            if (tag is None or child.tag == tag) and all(
+                    child.attrs.get(key.replace("_", "-")) == value if value is not True
+                    else key.replace("_", "-") in child.attrs for key, value in wanted.items()):
+                found.append(child)
+            found.extend(child.all(tag, **wanted))
+        return found
+
+    def one(self, tag=None, **wanted):
+        found = self.all(tag, **wanted)
+        assert len(found) == 1, (tag, wanted, len(found))
+        return found[0]
+
+    def cells(self):
+        return [[cell.text for cell in row.children if cell.tag in ("th", "td")] for row in self.all("tr")]
+
+
+class Tree(HTMLParser):
+    """A small DOM: every element keeps its full text, so a test reads what a person reads."""
+
+    VOID = {"meta", "link", "img", "br", "input", "hr", "source"}
 
     def __init__(self, text):
         super().__init__()
-        self.elements, self.rows, self._row, self._cell = [], [], None, None
+        self.root = self.current = Node("#root", {}, None)
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        self.elements.append((tag, attrs))
-        if tag == "tr" and "data-lap" in attrs:
-            self._row = {"lap": int(attrs["data-lap"]), "role": attrs["data-role"], "cells": []}
-            self.rows.append(self._row)
-        elif tag in ("th", "td") and self._row is not None and "strip-cell" not in attrs.get("class", ""):
-            self._cell = []  # the lap strip is a hidden picture of the ranked list, checked in test_app_lap_strip
+        node = Node(tag, dict(attrs), self.current)
+        self.current.children.append(node)
+        if tag not in self.VOID:
+            self.current = node
 
     def handle_endtag(self, tag):
-        if tag in ("th", "td") and self._cell is not None:
-            self._row["cells"].append(" ".join("".join(self._cell).split()))
-            self._cell = None
-        elif tag == "tr":
-            self._row = None
+        node = self.current
+        while node is not None and node.tag != tag:
+            node = node.parent
+        if node is not None and node.parent is not None:
+            self.current = node.parent
 
     def handle_data(self, data):
-        if self._cell is not None:
-            self._cell.append(data)
-
-    def find(self, tag, **wanted):
-        return [attrs for name, attrs in self.elements if name == tag
-                and all(attrs.get(key.replace("_", "-")) == value for key, value in wanted.items())]
-
-
-def lap_time(milliseconds):
-    minutes, remainder = divmod(milliseconds, 60_000)
-    return f"{minutes}:{remainder / 1000:06.3f}"
+        node = self.current
+        while node is not None:
+            node.parts.append(data)
+            node = node.parent
 
 
 class WorkspaceCase(unittest.TestCase):
@@ -90,56 +109,93 @@ class WorkspaceCase(unittest.TestCase):
         path = app_analysis.bundle_root(self.runtime) / bundle_id / "analysis.json"
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def workspace(self, bundle_id):
-        response = self.client.get(f"/workspace/{bundle_id}")
+    def workspace(self, bundle_id, query=""):
+        response = self.client.get(f"/workspace/{bundle_id}{query}")
         self.assertEqual(response.status_code, 200, response.text)
-        return response, Page(response.text)
+        return response, Tree(response.text).root
+
+    def imported(self):
+        """A result on a calibrated layout, imported without its recording."""
+        from f1_telemetry.library import import_bundles
+        from tests.test_library import write_fixture
+        bundle = write_fixture(self.root / "fixtures", "imported")
+        import_bundles(self.runtime.library_database, [bundle])
+        return bundle, json.loads((bundle / "bundle.json").read_text())["bundle_id"]
 
 
 @unittest.skipUnless(find_spec("flask"), "requires optional library extra")
 class WorkspaceTests(WorkspaceCase):
-    def test_canonical_lap_values_equal_the_bundle(self):
-        capture_id, bundle_id = self.analysed()
-        _, page = self.workspace(bundle_id)
+    def test_lap_tabs_and_sectors_equal_the_bundle(self):
+        _, bundle_id = self.analysed()
         document = self.document(bundle_id)
-        times = {lap["lap_number"]: lap["official_lap_time_ms"] for lap in document["lap_eligibility"]}
-        reference = document["selected_reference_lap"]
-        expected = [{"lap": reference, "role": "reference", "cells": [f"Lap {reference} Reference",
-                                                                      lap_time(times[reference]), "—", "—", "—", "—"]}]
-        for comparison in document["comparisons"]:
-            lap = comparison["comparison_lap"]
-            self.assertEqual(comparison["reference_lap"], reference)
-            expected.append({"lap": lap, "role": "comparison", "cells": [
-                f"Lap {lap} Compared", lap_time(times[lap]),
-                *(f"{value:+.3f} s" for value in comparison["sector_deltas_s"]), f"{comparison['official_delta_s']:+.3f} s"]})
-        self.assertEqual(page.rows, expected)
-        # The default analysis: the fastest valid lap (2, 3.000 s) against the other valid laps.
-        self.assertEqual([[row["cells"][1], row["cells"][-1]] for row in page.rows],
-                         [["0:03.000", "—"], ["0:03.200", "+0.200 s"], ["0:03.100", "+0.100 s"]])
-        facts = page.find("section", id="workspace-facts")[0]
-        self.assertEqual((facts["data-reference-lap"], facts["data-comparison-laps"]), ("2", "1,3"))
+        comparisons = {item["comparison_lap"]: item for item in document["comparisons"]}
+        _, page = self.workspace(bundle_id)
+        tabs = page.one("nav", id="workspace-laps")
+        self.assertEqual([(link.attrs["href"], link.text) for link in tabs.all("a")],
+                         [(f"/workspace/{bundle_id}?lap={lap}", f"Lap {lap} {comparisons[lap]['official_delta_s']:+.3f} s")
+                          for lap in sorted(comparisons)])
+        self.assertIn("against lap 2, 0:03.000", tabs.text)
+        # Without a choice the closest lap opens (3: +0.100 s, 1: +0.200 s), as in the report.
+        self.assertEqual([link.attrs["data-lap"] for link in tabs.all("a", aria_current="page")], ["3"])
+        for lap in comparisons:
+            _, page = self.workspace(bundle_id, f"?lap={lap}")
+            self.assertEqual([link.attrs["data-lap"] for link in page.all("a", aria_current="page")
+                              if "data-lap" in link.attrs], [str(lap)])
+            self.assertEqual([value.text for value in page.one("dl", **{"class": "sectors"}).all("dd")],
+                             [f"{value:+.3f} s" for value in comparisons[lap]["sector_deltas_s"]])
+            self.assertEqual(page.one("div", id="analysis").attrs["data-traces"],
+                             f"/api/app/v1/workspace/{bundle_id}/traces?lap={lap}")
 
-    def test_identity_controls_and_isolated_frame(self):
+    def test_a_lap_outside_the_analysis_is_not_found(self):
+        _, bundle_id = self.analysed()
+        for lap in ("2", "4", "9", "", "x", "-1", "1.0", "+1", "\u0661", "1" * 40):
+            for path in (f"/workspace/{bundle_id}", f"/api/app/v1/workspace/{bundle_id}/traces"):
+                with self.subTest(lap=lap, path=path):
+                    self.assertEqual(self.client.get(path, query_string={"lap": lap}).status_code, 404)
+
+    def test_identity_and_the_few_controls(self):
         capture_id, bundle_id = self.analysed()
         self.client.post(f"/api/app/v1/captures/{capture_id}/name", headers=self.headers,
                          json={"display_name": "Monza evening run"})
         response, page = self.workspace(bundle_id)
-        self.assertIn("<h1 id=\"workspace-title\">Monza evening run</h1>", response.text)
-        self.assertIn("reference lap 2 against laps 1 and 3.", " ".join(response.text.split()))
-        links = {attrs.get("href") for attrs in page.find("a")}
-        self.assertIn(f"/sessions/{bundle_id}", links)
-        self.assertIn(f"/analysis/{capture_id}?reference=2&compare=1,3", {link.replace("&amp;", "&") for link in links})
-        download = page.find("a", download="report.html")
-        self.assertEqual([item["href"] for item in download], [f"/artifacts/{bundle_id}/report.html"])
-        frames = page.find("iframe")
-        self.assertEqual(len(frames), 1)
-        self.assertEqual(frames[0]["sandbox"], "allow-scripts allow-downloads")
-        self.assertEqual(frames[0]["src"], f"/artifacts/{bundle_id}/report.html?embed=1")
-        # The workspace never carries the mutation token, and only same-origin frames are allowed.
-        self.assertEqual(page.find("meta", name="csrf-token"), [])
+        self.assertEqual(page.one("h1").text, "Monza evening run")
+        actions = page.one("nav", aria_label="Analysis")
+        self.assertEqual([(link.text, link.attrs["href"]) for link in actions.all("a")], [
+            ("Change laps", f"/analysis/{capture_id}?reference=2&compare=1,3"),
+            ("All lap data", f"/sessions/{bundle_id}"),
+            ("Download report", f"/artifacts/{bundle_id}/report.html")])
+        # The page never carries the mutation token, frames nothing and runs under the app's own policy.
+        self.assertEqual(page.all("meta", name="csrf-token"), [])
+        self.assertEqual(page.all("iframe"), [])
         from f1_telemetry.local_app import APP_CSP
-        self.assertEqual(response.headers["Content-Security-Policy"], APP_CSP + "; frame-src 'self'")
-        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        self.assertEqual(response.headers["Content-Security-Policy"], APP_CSP)
+
+    def test_chart_data_is_the_reports_own_and_stays_unchanged(self):
+        _, bundle_id = self.analysed()
+        report = (app_analysis.bundle_root(self.runtime) / bundle_id / "report.html").read_text(encoding="utf-8")
+        stored = json.loads(re.search(r'<script id="report-data" type="application/json">(.*?)</script>', report, re.S)[1])
+        for comparison in stored["traces"]["comparisons"]:
+            response = self.client.get(f"/api/app/v1/workspace/{bundle_id}/traces?lap={comparison['lap_number']}")
+            self.assertEqual(response.status_code, 200)
+            data = response.json["data"]
+            self.assertEqual(data["distance_m"], stored["traces"]["distance_m"])
+            for side, source in (("reference", stored["traces"]["reference"]), ("comparison", comparison)):
+                self.assertEqual(data[side], {key: source[key] for key in data[side]})
+            self.assertIn("delta_s", data["comparison"])
+            # No motion and no corner catalog in this recording: said as absent, not as an empty track.
+            self.assertIsNone(data["line"])
+            self.assertEqual(data["turns"], [])
+        self.assertEqual(self.client.get(f"/api/app/v1/workspace/{'0' * 64}/traces").status_code, 404)
+        self.assertEqual(self.client.get("/api/app/v1/workspace/nope/traces").status_code, 404)
+
+    def test_a_report_without_chart_data_is_explained(self):
+        _, bundle_id = self.analysed()
+        for report in (b"<html></html>", b'<script id="report-data" type="application/json">{"traces"</script>',
+                       b'<script id="report-data" type="application/json">{}</script>'):
+            with self.subTest(report=report), patch("f1_telemetry.local_app._artifact_bytes", return_value=report):
+                response = self.client.get(f"/api/app/v1/workspace/{bundle_id}/traces")
+                self.assertEqual(response.status_code, 404)
+                self.assertIn("holds no chart data", response.json["error"]["message"])
 
     def test_frame_document_keeps_the_restrictive_artifact_policy(self):
         _, bundle_id = self.analysed()
@@ -161,42 +217,46 @@ class WorkspaceTests(WorkspaceCase):
                                    json={"request_id": uuid.uuid4().hex})
         self.assertEqual(refused.status_code, 403)
 
-    def test_missing_motion_and_corner_layout_are_explicit(self):
+    def test_missing_map_and_corner_names_are_said(self):
         _, bundle_id = self.analysed()
-        # This recording has no motion packets: the bundle says so and so must the workspace.
         self.assertEqual(self.document(bundle_id)["motion"]["status"], "unavailable")
-        response, _ = self.workspace(bundle_id)
-        text = " ".join(response.text.split())
-        self.assertIn("Track map unavailable: no usable reference timing-line anchor, so positions are lap distance "
-                      "in metres.", text)
-        self.assertIn("No shared valid motion samples", text)
-        self.assertNotIn("Track map available", text)
-        self.assertIn("No corner calibration for this track layout: loss regions are labelled by distance in metres.",
-                      text)
+        _, page = self.workspace(bundle_id)
+        self.assertEqual(page.one("p", id="workspace-missing").text, "No track map or corner names for this recording.")
 
-    def test_a_chosen_selection_has_its_own_workspace(self):
+    def test_a_chosen_selection_has_its_own_page(self):
         capture_id, default_id = self.analysed()
         final = self.run_job(f"/api/app/v1/captures/{capture_id}/analyze",
                              {"request_id": uuid.uuid4().hex, "reference_lap": 3, "comparison_laps": [1]})
         self.assertEqual(final["state"], "ready", final)
         self.assertNotEqual(final["bundle_id"], default_id)
         response, page = self.workspace(final["bundle_id"])
-        self.assertEqual([(row["lap"], row["role"]) for row in page.rows], [(3, "reference"), (1, "comparison")])
-        self.assertEqual(page.rows[1]["cells"][-1], f"{self.document(final['bundle_id'])['comparisons'][0]['official_delta_s']:+.3f} s")
+        delta = self.document(final["bundle_id"])["comparisons"][0]["official_delta_s"]
+        self.assertEqual([link.text for link in page.one("nav", id="workspace-laps").all("a")], [f"Lap 1 {delta:+.3f} s"])
         self.assertIn(f"/analysis/{capture_id}?reference=3&amp;compare=1", response.text)
 
-    def test_result_without_an_app_recording_has_no_lap_change(self):
-        from f1_telemetry.library import import_bundles
-        from tests.test_library import write_fixture
-        bundle = write_fixture(self.root / "fixtures", "imported")
-        import_bundles(self.runtime.library_database, [bundle])
-        bundle_id = json.loads((bundle / "bundle.json").read_text())["bundle_id"]
-        response, page = self.workspace(bundle_id)
+    def test_result_without_an_app_recording_cannot_change_laps(self):
+        _, bundle_id = self.imported()
+        response, _ = self.workspace(bundle_id)
         self.assertNotIn("Change laps", response.text)
-        self.assertIn("not linked to a verified recording in this app", response.text)
-        # This fixture has a matching corner catalog, so no metre-only note is shown.
-        self.assertNotIn("No corner calibration", response.text)
-        self.assertEqual(len(page.find("iframe")), 1)
+        # This fixture has a matching corner catalog, so corner names are not reported missing.
+        self.assertNotIn("corner names", response.text)
+
+    def test_unreadable_app_storage_omits_the_recording_instead_of_failing(self):
+        capture_id, bundle_id = self.analysed()
+        self.client.post(f"/api/app/v1/captures/{capture_id}/name", headers=self.headers,
+                         json={"display_name": "Private title"})
+        with patch.object(self.runtime, "_connect", side_effect=AppError("The data directory is unavailable.", 503)):
+            response, page = self.workspace(bundle_id)
+        self.assertEqual(page.one("h1").text, "monza")
+        self.assertNotIn("Private title", response.text)
+        self.assertNotIn("Change laps", response.text)
+
+    def test_a_result_without_compared_laps_says_so(self):
+        _, bundle_id = self.analysed()
+        with patch("f1_telemetry.library_service.LibraryService.list_comparisons", return_value=()):
+            response, page = self.workspace(bundle_id)
+        self.assertIn("This analysis has no compared laps.", response.text)
+        self.assertEqual(page.all("div", id="analysis"), [])
 
     def test_unknown_or_malformed_results_are_not_found(self):
         self.assertEqual(self.client.get("/workspace/" + "0" * 64).status_code, 404)

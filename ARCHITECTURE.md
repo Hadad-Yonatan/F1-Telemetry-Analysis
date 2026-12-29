@@ -106,13 +106,12 @@ only the cache's own entry files and refuses a symlinked folder
 
 ## Workspace and report sandbox
 
-`/workspace/<bundle id>` shows identity, official lap and sector differences
-and plain-language findings (`app_workspace.py`, values read from the index)
-outside an iframe that embeds the verified `report.html`. The report is served
+`/workspace/<bundle id>` shows one compared lap: where it lost time
+(`app_workspace.py`, values read from the index) beside charts and a track map that
+`workspace.js` draws from the traces stored in the verified `report.html`. The
+downloadable report is served
 with a sandbox CSP (`allow-scripts allow-downloads`, no network, unique origin)
-and renders inline only when framed same-origin; otherwise it downloads. The
-app page can only change the frame's URL fragment (*Show on charts*); the
-report cannot reach the app or its mutations.
+and renders inline only when framed same-origin; otherwise it downloads. The report cannot reach the app or its mutations.
 
 ## Settings
 

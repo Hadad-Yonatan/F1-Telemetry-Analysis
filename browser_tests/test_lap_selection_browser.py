@@ -128,15 +128,15 @@ class LapSelectionBrowserTests(unittest.TestCase):
     def test_lap_list_and_default_selection_come_from_the_backend(self):
         page = self.page("/sessions")
         row = page.locator("#inventory-list tbody tr", has_text="monza-hotlap")
+        row.locator("summary").click()
         row.get_by_role("link", name="Choose laps").click()
         expect(page.locator("#lap-choice")).to_have_attribute("data-state", "ready")
         # The default is what the first analysis ran: fastest valid lap against the other valid laps.
         expect(page).to_have_url(f"{self.base}/analysis/{self.capture_id}?reference=2&compare=1,3")
-        expect(page.locator('nav [aria-current="page"]')).to_have_text("Analysis")
+        expect(page.locator('nav [aria-current="page"]')).to_have_text("Sessions")
         expect(page.locator("#lap-choice-summary")).to_have_text("4 laps · 3 eligible")
         expect(self.lap(page, 2).locator("td").first).to_have_text("0:03.000")
         excluded = self.lap(page, 4)
-        expect(excluded.locator(".state-tag")).to_have_text("Excluded")
         expect(excluded).to_contain_text("The game marked this lap invalid")
         expect(excluded.locator("input")).to_have_count(2)
         for control in excluded.locator("input").all():
@@ -147,14 +147,6 @@ class LapSelectionBrowserTests(unittest.TestCase):
         expect(page.locator("#lap-results li")).to_have_count(1)
         expect(page.locator("#lap-results li .tag")).to_have_text("Default")
         self.screenshot(page, "laps-default")
-        page.goto(self.base + "/analysis")
-        expect(page.locator("#lap-picker-list h3")).to_contain_text("monza-hotlap.f1cap")
-        # Each result opens its charts directly; choosing other laps is a separate link.
-        expect(page.locator("#lap-picker-list .result-links a")).to_have_attribute("href", re.compile(r"^/workspace/[0-9a-f]{64}$"))
-        link = page.get_by_role("link", name="Choose laps for monza-hotlap.f1cap")
-        self.assertEqual(page.locator("main :is(button, form, input, select):visible").count(), 0)
-        link.click()
-        expect(page.locator("#lap-choice")).to_have_attribute("data-state", "ready")
         comparison = self.lap(page, 3).get_by_role("checkbox")
         comparison.focus()
         page.keyboard.press("Space")
@@ -167,7 +159,7 @@ class LapSelectionBrowserTests(unittest.TestCase):
         page = self.chooser()
         self.lap(page, 3).get_by_role("radio").check()
         # The new reference can't also be compared with itself.
-        expect(self.lap(page, 3).get_by_role("checkbox")).to_be_disabled()
+        expect(self.lap(page, 3).locator("input[type=checkbox]")).to_be_disabled()
         self.lap(page, 2).get_by_role("checkbox").check()
         self.assertEqual((self.reference(page), self.compared(page)), ("3", [1, 2]))
         expect(page).to_have_url(re.compile(r"\?reference=3&compare=1,2$"))

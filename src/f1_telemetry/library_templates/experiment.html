@@ -2,10 +2,10 @@
 {% block title %}Setup experiment · F1 25 Telemetry{% endblock %}
 {% macro number(value) %}{{ ('%.3f'|format(value))|replace('-', '−') if value is not none else '—' }}{% endmacro %}
 {% block content %}
-<div class="page-head">
+<div class="head">
   <p class="crumbs"><a href="{{ url_for('experiments') }}">Back to setup experiments</a></p>
   <h1>{{ experiment.manifest.control.label }} vs {{ experiment.manifest.candidate.label }}</h1>
-  <p class="lede">Track {{ experiment.track.track_id }} · {{ '{:,}'.format(experiment.track.track_length_m) }} m · Method {{ experiment.method_version }}</p>
+  <p class="sub">Track {{ experiment.track.track_id }} · {{ '{:,}'.format(experiment.track.track_length_m) }} m · Method {{ experiment.method_version }}</p>
 </div>
 <p>Numeric associations only. These comparisons do not prescribe setup changes.</p>
 <dl class="facts facts--detail">{% for role in ('control', 'candidate') %}

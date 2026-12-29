@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Standalone report · F1 25 Telemetry{% endblock %}
 {% block content %}
-<div class="page-head"><p class="crumbs"><a href="{{ url_for('session_page', bundle_id=bundle_id) }}">Back to session</a></p><h1>Standalone report</h1>
-  <p class="lede">{{ source_name }}</p></div>
-{% with channels = ("reference", "comparison", "delta") %}{% include "channel_key.html" %}{% endwith %}
+<div class="head"><p class="crumbs"><a href="{{ url_for('session_page', bundle_id=bundle_id) }}">Back to session</a></p><h1>Standalone report</h1>
+  <p class="sub">{{ source_name }}</p></div>
 <iframe class="report-frame" title="Driver analysis report" sandbox="allow-scripts allow-downloads"
         src="{{ url_for('artifact', bundle_id=bundle_id, name='report.html', embed=1) }}"></iframe>
 {% endblock %}
