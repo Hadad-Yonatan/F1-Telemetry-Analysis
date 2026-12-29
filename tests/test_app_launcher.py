@@ -85,7 +85,7 @@ class LauncherProcessTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE((self.data / "app" / "server.json").stat().st_mode), 0o600)
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/") as page:
             self.assertEqual(page.status, 200)
-            self.assertIn("Record a Time Trial", page.read().decode())
+            self.assertIn("<h1>Record</h1>", page.read().decode())
         self.assertEqual(app_launcher.identity(self.port)["instance"], info["instance"])
 
     def test_repeated_launch_reuses_the_running_app(self):

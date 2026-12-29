@@ -153,6 +153,7 @@ class SettingsBrowserTests(unittest.TestCase):
         with patch.object(library, "_import_bundles", paused):
             page = self.page(390, 844)
             page.goto(self.base + "/settings")
+            page.locator("#maintenance > summary").click()
             page.get_by_role("button", name="Rebuild index").click()
             self.assertTrue(entered.wait(5))
             status = page.locator("#rebuild-status")
@@ -190,6 +191,7 @@ class SettingsBrowserTests(unittest.TestCase):
         page = self.page()
         with patch.object(library, "_import_bundles", paused):
             page.goto(self.base + "/settings")
+            page.locator("#maintenance > summary").click()
             page.get_by_role("button", name="Rebuild index").click()
             self.assertTrue(entered.wait(5))
             # A second tab cannot start another expensive operation.

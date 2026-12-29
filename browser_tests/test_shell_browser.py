@@ -124,10 +124,11 @@ class ShellBrowserTests(unittest.TestCase):
         expect(page.get_by_role("status")).to_have_text("Recording", timeout=8000)
         self.assertTrue(bound(self.udp_port))
         job = self.runtime.status()
-        for label in ("Sessions", "Analysis", "Settings"):
+        for label in ("Sessions", "Settings"):
             self.nav(page, label)
             self.expect_strip_recording(page)
         self.nav(page, "Sessions")
+        page.locator("#library > summary").click()
         page.get_by_role("link", name="Test Circuit").click()
         self.expect_strip_recording(page)
         page.get_by_role("link", name="Lap 1", exact=True).click()
@@ -153,9 +154,7 @@ class ShellBrowserTests(unittest.TestCase):
         records = list(iter_capture(self.runtime.captures / final["filename"]))
         self.assertEqual(len(records), final["records_written"])
         self.nav(page, "Sessions")
-        strip = page.get_by_role("complementary", name="Recording status")
-        expect(strip.locator("#board-plate")).to_have_text("Ready")
-        expect(strip.locator("#board-meta")).to_contain_text("Last: Recording saved · started")
+        expect(page.locator("#status-board")).to_be_hidden()
         self.assert_clean()
 
     def test_stale_input_shows_on_every_page_without_ending_recording(self):
@@ -166,7 +165,7 @@ class ShellBrowserTests(unittest.TestCase):
         expect(page.get_by_role("status")).to_have_text("Recording", timeout=8000)
         self.assertTrue(bound(self.udp_port))
         self.streaming.clear()
-        self.nav(page, "Analysis")
+        self.nav(page, "Settings")
         strip = page.get_by_role("complementary", name="Recording status")
         expect(strip).to_have_attribute("data-stale", "", timeout=8000)
         expect(strip.locator("#board-meta")).to_contain_text("No recent telemetry — still recording")
@@ -178,19 +177,20 @@ class ShellBrowserTests(unittest.TestCase):
         expect(page.get_by_role("status")).to_have_text("Recording saved", timeout=8000)
         self.assert_clean()
 
-    def test_mobile_status_keeps_the_last_connection_check_outcome(self):
-        self.runtime.connection_timeout = 2
+    def test_the_status_strip_shows_only_while_something_runs(self):
+        self.runtime.connection_timeout = 3
         page = self.page(390, 844, is_mobile=True, has_touch=True)
         page.goto(self.base)
         page.get_by_role("button", name="Check connection").tap()
         expect(page.locator("#record-board")).to_have_attribute("data-state", "waiting")
         self.nav(page, "Sessions")
-        meta = page.locator("#board-meta")
-        expect(meta).to_contain_text("Last: Connection timed out")
-        expect(meta).to_be_visible()
-        page.reload()
-        expect(meta).to_contain_text("Last: Connection timed out")
-        expect(meta).to_be_visible()
+        strip = page.locator("#status-board")
+        expect(strip).to_be_visible()
+        expect(strip).to_contain_text("Waiting for telemetry")
+        expect(strip).to_be_hidden(timeout=8000)
+        # The outcome waits where it was asked for.
+        self.nav(page, "Record")
+        expect(page.get_by_role("status")).to_have_text("Connection timed out")
         self.assert_clean()
 
     def test_navigation_keyboard_skip_link_and_focus(self):
@@ -203,25 +203,22 @@ class ShellBrowserTests(unittest.TestCase):
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate("document.activeElement.id"), "main")
         page.goto(self.base + "/sessions")
-        for _ in range(3):
+        for _ in range(4):
             page.keyboard.press("Tab")
         record = page.get_by_role("navigation", name="Primary").get_by_role("link", name="Record")
         expect(record).to_be_focused()
         self.assertEqual(record.evaluate("element => getComputedStyle(element).outlineStyle"), "solid")
         page.keyboard.press("Tab")
-        page.keyboard.press("Tab")
         page.keyboard.press("Enter")
-        expect(page).to_have_url(self.base + "/analysis")
-        expect(page.locator('[aria-current="page"]')).to_have_text("Analysis")
-        expect(page.get_by_role("heading", name="Analysed recordings")).to_be_visible()
-        self.assertEqual(page.locator("main :is(button, form, input, select):visible").count(), 0)
+        expect(page).to_have_url(self.base + "/settings")
+        expect(page.locator('[aria-current="page"]')).to_have_text("Settings")
         self.assert_clean()
 
     def test_status_poller_survives_errors_missing_elements_and_server_restart(self):
         page = self.page()
         page.goto(self.base + "/settings")
-        strip = page.get_by_role("complementary", name="Recording status")
-        expect(strip.locator("#board-plate")).to_have_text("Ready")
+        strip = page.locator("#status-board")
+        expect(page.locator("#status-board")).to_be_hidden()
         page.route("**/api/app/v1/status", lambda route: route.fulfill(status=500, body="not json"))
         expect(strip).to_have_attribute("data-state", "unreachable")
         expect(strip.locator("#board-plate")).to_have_text("Offline")
@@ -241,8 +238,8 @@ class ShellBrowserTests(unittest.TestCase):
         expect(strip.locator("#board-elapsed")).to_have_text("0:00")
         page.evaluate("for (const id of ['board-meta', 'board-elapsed', 'board-live']) document.getElementById(id).remove()")
         page.unroute("**/api/app/v1/status")
-        expect(strip.locator("#board-plate")).to_have_text("Ready")
         expect(strip.locator("#board-label")).to_have_text("No recording in progress")
+        expect(strip).to_be_hidden()
 
         record = self.page()
         record.goto(self.base)
@@ -267,7 +264,7 @@ class ShellBrowserTests(unittest.TestCase):
         expect(record.get_by_role("alert")).to_contain_text("Cannot reach the local app")
         expect(record.get_by_role("button", name="Check connection")).to_be_disabled()
         self.start_app(port)
-        expect(page.get_by_role("complementary", name="Recording status").locator("#board-plate")).to_have_text("Ready", timeout=5000)
+        expect(strip).to_be_hidden(timeout=5000)
         expect(record.get_by_role("button", name="Check connection")).to_be_enabled(timeout=5000)
         expect(record.locator("#request-error")).to_have_text("")
         record.get_by_role("button", name="Check connection").click()
@@ -288,7 +285,7 @@ class ShellBrowserTests(unittest.TestCase):
         screenshots = os.environ.get("F1_TELEMETRY_SCREENSHOT_DIR")
         for width, height in SIZES:
             page = self.page(width, height)
-            for job, paths in ((long_job, ("/", "/sessions", f"/sessions/{bundle_id}", "/analysis", "/settings",
+            for job, paths in ((long_job, ("/", "/sessions", f"/sessions/{bundle_id}", "/settings",
                                            "/experiments", f"/reports/{bundle_id}", "/missing")),
                                (saved_job, ("/",))):
                 page.unroute("**/api/app/v1/status")
@@ -299,7 +296,6 @@ class ShellBrowserTests(unittest.TestCase):
                         if path == "/":
                             expect(page.locator("#packets")).to_have_text("1,234,567,890")
                             expect(page.locator("#elapsed")).to_have_text("100:00:00")
-                            expect(page.locator("#bytes")).to_have_text("987.7 GB")
                         else:
                             expect(page.locator("#board-elapsed")).to_have_text("100:00:00")
                             expect(page.locator("#board-meta")).to_contain_text("1,234,567,890 packets")
@@ -328,6 +324,7 @@ class ShellBrowserTests(unittest.TestCase):
                     "element => getComputedStyle(element).transitionDuration"), "0s")
         page = self.page(390, 844)
         page.goto(self.base + "/sessions")
+        page.locator("#library > summary").click()
         panel = page.locator("details.filters-panel")
         expect(panel).not_to_have_attribute("open", "")
         expect(page.get_by_label("Mode")).to_be_hidden()
@@ -341,6 +338,7 @@ class ShellBrowserTests(unittest.TestCase):
         expect(page.get_by_text("1 active")).to_be_visible()
         expect(page.get_by_text("No sessions match these filters.")).to_be_visible()
         page.get_by_role("link", name="Clear filters").click()
+        page.locator("#library > summary").click()
         expect(page.get_by_role("link", name="Test Circuit")).to_be_visible()
         expect(panel).not_to_have_attribute("open", "")
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)

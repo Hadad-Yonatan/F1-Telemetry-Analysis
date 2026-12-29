@@ -6,6 +6,7 @@ console errors. Set F1_TELEMETRY_DEMO_SCREENSHOTS to a directory to save screens
 """
 
 import os
+import re
 import tempfile
 import threading
 import unittest
@@ -105,23 +106,19 @@ class DemoBrowserTests(unittest.TestCase):
                 expect(page).to_have_url(f"{self.base}/demo/workspace")
                 expect(page.locator("#demo-banner")).to_contain_text(BANNER)
                 expect(page.locator("#workspace-title")).to_have_text("Synthetic demo session")
-                expect(page.locator("#workspace-identity")).to_contain_text("Synthetic demo circuit (fictional)")
-                expect(page.locator("#workspace-identity")).to_contain_text("reference lap 1 against laps 3 and 5")
-                expect(page.locator("#workspace-identity")).not_to_contain_text("Track 99")
-                expect(page.locator("#workspace-demo")).to_contain_text("Synthetic demo data")
-                findings = page.locator("#workspace-findings .findings-lap")
-                expect(findings).to_have_count(2)
-                expect(page.locator("#workspace-findings .findings-region").first).to_be_visible()
-                expect(page.locator("#workspace-findings [data-chart-link]").first).to_be_visible()
-                frame = page.frame_locator("#workspace-frame")
-                expect(frame.locator("body")).not_to_be_empty(timeout=15_000)
-                page.locator("#workspace-findings [data-chart-link]").first.click()
-                expect(page.locator(".workspace-controls a", has_text="Download offline report")).to_have_attribute(
+                expect(page.locator("#workspace-identity")).to_have_text("Synthetic demo circuit (fictional)")
+                expect(page.locator("#workspace-laps a")).to_contain_text(["Lap 3", "Lap 5"])
+                expect(page.locator("#workspace-laps")).to_contain_text("against lap 1")
+                expect(page.locator('.chart[data-channel="speed_kph"] path.line')).to_have_count(2)
+                expect(page.locator("#workspace-laps a").first).to_have_attribute("href", re.compile(r"/demo/workspace\?lap=3"))
+                page.locator("details.menu > summary").click()
+                expect(page.get_by_role("link", name="Download report")).to_have_attribute(
                     "download", "synthetic-demo-report.html")
+                page.keyboard.press("Escape")
                 self.no_horizontal_overflow(page)
                 self.shot(page, "demo-workspace", width)
 
-                page.locator(".workspace-controls a", has_text="Back to demo").click()
+                page.locator(".crumbs a", has_text="Demo").click()
                 expect(page.locator("#demo")).to_have_attribute("data-state", "ready")
                 page.locator("#demo-reset").click()
                 expect(page.locator("#demo")).to_have_attribute("data-state", "empty", timeout=30_000)

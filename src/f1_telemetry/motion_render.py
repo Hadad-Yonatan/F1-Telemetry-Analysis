@@ -5,6 +5,8 @@ from __future__ import annotations
 from f1_telemetry.motion_analysis import MotionResult, Point
 
 
+# The game's z axis points south, so stored map x runs to the driver's left: both axes are negated to
+# draw the circuit as seen from above, start direction up.
 def _path(points: tuple[Point | None, ...], breaks: tuple[bool, ...]) -> str:
     commands = []
     started = False
@@ -13,7 +15,7 @@ def _path(points: tuple[Point | None, ...], breaks: tuple[bool, ...]) -> str:
             started = False
         else:
             connected = started and not gap
-            commands.append(f"{'L' if connected else 'M'}{point[0]:.6f},{-point[1]:.6f}")
+            commands.append(f"{'L' if connected else 'M'}{-point[0]:.6f},{-point[1]:.6f}")
             started = True
     return " ".join(commands)
 
@@ -28,7 +30,7 @@ def track_map_svg(result: MotionResult, comparison_laps: set[int]) -> bytes:
             '<title id="title">Track map unavailable</title>\n'
             '<text x="16" y="54">No usable reference timing-line anchor.</text>\n</svg>\n'
         ).encode()
-    low_x, high_x = min(point[0] for point in points), max(point[0] for point in points)
+    low_x, high_x = min(-point[0] for point in points), max(-point[0] for point in points)
     low_y, high_y = min(-point[1] for point in points), max(-point[1] for point in points)
     margin = max(1.0, 0.04 * max(high_x - low_x, high_y - low_y))
     view_box = " ".join(f"{value:.6f}" for value in (

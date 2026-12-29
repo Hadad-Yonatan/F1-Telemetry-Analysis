@@ -90,6 +90,9 @@ class CacheBrowserTests(unittest.TestCase):
                 page = self.page(width, height)
                 page.goto(self.base + "/settings")
                 panel = page.locator("#cache-panel")
+                if label == "desktop":
+                    expect(panel).to_be_hidden()
+                    page.locator("#maintenance > summary").click()
                 expect(panel.get_by_role("heading", name="Analysis cache")).to_be_visible()
                 expect(page.locator("#cache-summary")).to_contain_text("1 entry ·")
                 expect(page.locator('#storage-table tr[data-key="cache"]')).to_contain_text("1 entry")
@@ -132,6 +135,7 @@ class CacheBrowserTests(unittest.TestCase):
             return (await response.json()).data.job.id;
         }""", [capture_id, token, uuid.uuid4().hex])
         wait_for(lambda: self.runtime.status(analysis).get("worker_pid"))
+        page.locator("#maintenance > summary").click()
         page.get_by_role("button", name="Clear derived cache").click()
         expect(page.locator("#cache-error")).to_contain_text("A recording is being analysed. Wait for it to finish or cancel it in Sessions or on its lap selection page.")
         expect(page.locator("#cache-summary")).to_contain_text("1 entry")

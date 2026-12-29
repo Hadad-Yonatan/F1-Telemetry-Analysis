@@ -32,18 +32,17 @@ class AnalysisOutcomeBrowserTests(unittest.TestCase):
         page = self.page()
         self.verify(page, "no-telemetry.f1cap")
         row = self.row(page, "no-telemetry.f1cap")
-        row.get_by_role("button", name="Analyse no-telemetry.f1cap").click()
+        row.get_by_role("button", name="Analyse no-telemetry").click()
         expect(page.locator("#inventory-message")).to_contain_text("no lap telemetry", timeout=15000)
         for width, height in ((1440, 900), (390, 844)):
             with self.subTest(width=width):
                 # A fresh page: the reason comes from the persisted state, not the finished job's message.
                 page = self.page(width, height)
                 row = self.row(page, "no-telemetry.f1cap")
-                expect(row).to_contain_text("No comparable laps")
                 expect(row).to_contain_text("No lap telemetry recorded")
                 expect(row).not_to_contain_text("Analysis failed")
-                expect(row.get_by_role("button", name="Analyse again no-telemetry.f1cap")).to_have_count(0)
-                expect(row.get_by_role("button", name="Analyse no-telemetry.f1cap")).to_have_count(0)
+                expect(row.get_by_role("button", name="Analyse again no-telemetry")).to_have_count(0)
+                expect(row.get_by_role("button", name="Analyse no-telemetry")).to_have_count(0)
                 expect(page.locator("#inventory-message")).to_have_text("")
                 self.screenshot(page, "no-lap-telemetry")
                 self.assert_clean(page)

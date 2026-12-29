@@ -79,7 +79,6 @@ class DemoRouteTests(unittest.TestCase):
         self.assertIn("Synthetic demo — not real telemetry", page)
         self.assertIn("Synthetic demo circuit (fictional)", page)
         self.assertIn('href="/demo"', self.client.get("/sessions").text)
-        self.assertIn('href="/demo"', self.client.get("/analysis").text)
         self.assertEqual(self.client.get("/demo/workspace").status_code, 404)
 
     # -- the build as the app's single background operation ------------------------------
@@ -97,9 +96,13 @@ class DemoRouteTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         text = page.text
         self.assertIn("Synthetic demo — not real telemetry", text)
-        self.assertIn("Synthetic demo circuit (fictional) · reference lap 3 against laps 1, 2 and 5.", text)
+        self.assertIn('id="workspace-identity">Synthetic demo circuit (fictional)<', text)
+        self.assertEqual(re.findall(r'href="/demo/workspace\?lap=(\d+)"', text), ["1", "2", "5"])
+        self.assertIn("against lap 3", text)
         self.assertNotIn(">Track 99", text)
-        self.assertIn(f'/demo/artifacts/{data["bundle_id"]}/report.html?embed=1', text)
+        self.assertIn(f'/demo/artifacts/{data["bundle_id"]}/report.html"', text)
+        traces = self.client.get("/api/app/v1/demo/traces?lap=5").json["data"]
+        self.assertEqual((traces["reference"]["lap_number"], traces["comparison"]["lap_number"]), (3, 5))
         self.assertIn('download="synthetic-demo-report.html"', text)
         self.assertNotIn("/sessions/", text)  # demo links stay within the demo pages
         # The real library knows nothing about the demo.
@@ -222,7 +225,9 @@ class DemoRouteTests(unittest.TestCase):
         data = self.state()["demo"]
         self.assertEqual((data["reference_lap"], data["comparison_laps"]), (1, [3, 5]))
         self.assertEqual(len(list(demo_roots(self.root).analysis.iterdir())), 1)
-        self.assertIn("reference lap 1 against laps 3 and 5", self.client.get("/demo/workspace").text)
+        page = self.client.get("/demo/workspace").text
+        self.assertEqual(re.findall(r'href="/demo/workspace\?lap=(\d+)"', page), ["3", "5"])
+        self.assertIn("against lap 1", page)
 
     # -- isolation and reset ---------------------------------------------------------------
 

@@ -119,9 +119,8 @@ class RecordStatesBrowserTests(unittest.TestCase):
                     self.screenshot(page, "header-busy-analyse")
                 self.runtime.stop(job["id"])
                 wait_for(lambda: self.runtime.background_status() is None)
-                expect(strip.locator("#board-plate")).to_have_text("Ready")
-                expect(strip.locator("#board-meta")).to_contain_text("Last: Connection timed out")
-                expect(strip.get_by_role("link", name="Go to Record")).to_have_attribute("href", "/")
+                # Idle again: the strip goes away instead of saying that nothing is happening.
+                expect(page.locator("#status-board")).to_be_hidden()
         page.goto(self.base)
         expect(page.get_by_role("status")).to_have_text("Connection timed out")
         expect(page.get_by_role("button", name="Start recording")).to_be_enabled()

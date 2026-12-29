@@ -33,10 +33,11 @@ quits it unless an operation is running. While running it keeps an owner-only
 
 ## Navigation and status
 
-The app has four primary sections: Record (`/`), Sessions (`/sessions`),
-Analysis (`/analysis`) and Settings (`/settings`). Every full-app page except
-Record shows a status board under the navigation. It renders a server-side
-snapshot of the current or last operation, then polls the read-only status
+The app has three primary sections: Sessions (`/sessions`), Record (`/`) and
+Settings (`/settings`). The former `/analysis` index redirects to Sessions. Every
+full-app page except Record has a status strip under the navigation, shown only
+while something runs or the app cannot be reached. It renders a server-side
+snapshot of the current operation, then polls the read-only status
 endpoint once per second. Moving between pages never starts, stops or changes an
 operation; only the Record page offers Start, Check connection and Stop. If the
 status endpoint cannot be reached, the board says so instead of claiming that a
@@ -51,9 +52,7 @@ the work can be cancelled: Sessions for every kind, the lap selection page for
 an analysis, Settings for a rebuild. If those fields are missing the buttons
 stay enabled and the server's 409 still refuses the start with the same wording.
 
-The Analysis page itself runs nothing: it explains how to start an analysis
-from Sessions and lists the analysed recordings, each linking to its Choose laps
-page (`/analysis/<capture-id>`, see "Choosing laps and reference"). Settings
+Laps are chosen at `/analysis/<capture-id>` (see "Choosing laps and reference"). Settings
 changes the UDP port used by the next connection check or recording, and offers
 Xbox connection help, a storage summary and a verified session-index rebuild
 (see `docs/local-settings-v1.md`); it also links to the experimental Setup
@@ -174,7 +173,7 @@ Analyse (stage and elapsed), and Index for a session-index rebuild started in
 Settings ("Rebuilding the session index", stage, elapsed and results checked,
 with Cancel rebuild). An operation it does not know is shown as Busy, without a
 Cancel button. When an analysis becomes ready or an index rebuild finishes, the
-server-rendered "All analysis results" list and its count refresh in place from the
+server-rendered "All saved analyses" list and its count refresh in place from the
 same page and filters; if that refresh fails the list says it may be out of
 date and offers a reload link.
 

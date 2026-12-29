@@ -98,10 +98,11 @@ overflow.
 
 ## Decided Visual Direction
 
-The "strip map" direction in `DESIGN.md` (2026-12-29), chosen from three built concepts
-after the owner asked for a full UI redesign. It replaces "pit board". It follows the OS
-light or dark setting, bundles Overpass, and keeps same-origin scripts on full-app pages
-so recording status is live on every screen.
+The "plain" direction in `DESIGN.md` (2026-12-29). The owner found the earlier "strip map"
+messy: too many numbers and buttons without a purpose. The app is now minimal and built
+around one question, where a lap lost time. It follows the OS light or dark setting, bundles
+Overpass, and keeps same-origin scripts on full-app pages so recording status is live on
+every screen.
 
 ## Open Decisions
 

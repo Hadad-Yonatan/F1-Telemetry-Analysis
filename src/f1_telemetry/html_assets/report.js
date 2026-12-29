@@ -419,7 +419,7 @@
         continue;
       }
       const connected = started && !lap.break_before[index];
-      result += `${connected ? " L" : " M"}${point[0]},${-point[1]}`;
+      result += `${connected ? " L" : " M"}${-point[0]},${-point[1]}`;
       started = true;
     }
     return result;
@@ -441,7 +441,7 @@
         if (!points) continue;
         for (const point of points.slice(start, end)) {
           if (!point) continue;
-          lowX = Math.min(lowX, point[0]); highX = Math.max(highX, point[0]);
+          lowX = Math.min(lowX, -point[0]); highX = Math.max(highX, -point[0]);
           lowY = Math.min(lowY, -point[1]); highY = Math.max(highY, -point[1]);
         }
       }
@@ -467,7 +467,7 @@
       const point = index >= start && index < end ? points?.[index] : null;
       marker.style.display = point ? "" : "none";
       if (point) {
-        marker.setAttribute("cx", point[0]);
+        marker.setAttribute("cx", -point[0]);
         marker.setAttribute("cy", -point[1]);
         markers += 1;
       }

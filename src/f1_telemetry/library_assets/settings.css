@@ -1,10 +1,10 @@
 /* Settings page additions; shared tokens and components live in library.css. */
 .port-form__row { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: center; margin-top: var(--s1); }
-.port-form__row input { width: 8rem; font-size: 1.125rem; font-weight: 700; }
+.port-form__row input { width: 8rem; }
 .port-form .fine { margin-top: var(--s2); }
 .form-message { margin: var(--s3) 0 0; font-weight: 600; }
 .form-message:empty { display: none; }
-.form-message[data-tone="done"] { color: var(--done-ink); }
+.form-message[data-tone="done"] { color: var(--ink); }
 #rebuild-error, #cache-error { color: var(--live-ink); }
 .xbox-steps { margin: var(--s4) 0; padding: 0; list-style: none; }
 .xbox-steps li { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0 var(--s4); padding: .65rem 0 .55rem; border-top: 1px solid var(--line); }
@@ -18,7 +18,7 @@
 .rebuild-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .rebuild-status p { margin: var(--s3) 0 0; }
 .rebuild-status__stage { font-weight: 700; }
-.rebuild-status__result[data-state="completed"] { color: var(--done-ink); }
+.rebuild-status__result[data-state="completed"] { color: var(--ink); }
 .rebuild-status__result:is([data-state="failed"], [data-state="error"], [data-state="interrupted"]) { color: var(--live-ink); }
 @media (max-width: 44.99rem) {
   .xbox-steps li { grid-template-columns: minmax(0, 1fr); }

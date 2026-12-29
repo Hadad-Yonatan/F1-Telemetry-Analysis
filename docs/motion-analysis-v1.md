@@ -17,16 +17,17 @@ synchronizes the map with comparison selection, chart cursor and zoom,
 keyboard navigation, and region selection. A gap is not shown as a line.
 
 The map translates the reference timing-line point to (0, 0) and rotates
-the world X/Z plane so the first valid reference forward vector points up.
+the world X/Z plane so the first valid reference forward vector is +y. World Z
+points south, so stored x runs to the driver's left; drawings negate it to show
+the circuit as seen from above.
 If no retained sample is exactly on the line, the nearest usable preceding
 and following observations can bracket it using continuous total distance.
 Packets spanning a flashback or more than 10 metres cannot anchor the map.
 The reference is the retained line driven on the selected lap.
 
 Lateral deviation is measured against the horizontal reference trajectory
-tangent (positive to the right of the driven direction in the rotated
-coordinate system). Heading difference uses the two car forward vectors and
-is wrapped to ±π radians, positive clockwise in the map plane. The output
+tangent (positive along stored x, which is to the driver's left). Heading difference uses the two car forward vectors and
+is wrapped to ±π radians, positive when turned to the driver's left. The output
 also keeps lateral and longitudinal G, four-wheel slip ratio and angle,
 and front-wheel angle. Wheel order is rear left, rear right, front left,
 front right. No channel extrapolates or interpolates across a missing span

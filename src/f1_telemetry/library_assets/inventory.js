@@ -8,8 +8,7 @@
   const get = (id) => document.getElementById(id);
   const list = get("inventory-list"), summary = get("inventory-summary");
   const message = get("inventory-message"), errorLine = get("inventory-error");
-  const filters = {search: get("inventory-search"), state: get("inventory-state"),
-    track: get("inventory-track"), archived: get("inventory-archived")};
+  const filters = {search: get("inventory-search"), archived: get("inventory-archived")};
   const status = window.appStatus;
   const terminal = status ? status.terminal : new Set();
   const grouped = new Intl.NumberFormat("en-US");
@@ -53,13 +52,9 @@
     const date = new Date(ms), pad = (n) => String(n).padStart(2, "0");
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
-  function duration(ns) {
-    const ms = ns ? nsToMs(ns) : null;
-    return ms === null || !status ? null : status.format.duration(ms / 1000);
-  }
   // Newest first: the recorded time once verified, until then when the app first saw the file.
   const order = (item) => item.created_unix_ns ? nsToMs(item.created_unix_ns) : (item.first_seen || 0) * 1000;
-  const title = (item) => item.display_name || item.basename;
+  const title = (item) => item.display_name || item.basename.replace(/\.f1cap$/, "");
 
   async function request(method, url, payload) {
     const options = {method, cache: "no-store", credentials: "same-origin", headers: {}};
@@ -79,69 +74,30 @@
   }
 
   function matches(item) {
-    const archived = filters.archived.value;
-    if (archived === "active" && item.archived) return false;
-    if (archived === "archived" && !item.archived) return false;
-    const state = filters.state.value;
-    if (state && item.integrity !== state && item.analysis !== state) return false;
-    const track = filters.track.value;
-    if (track === "unknown" && item.track) return false;
-    if (track && track !== "unknown" && item.track !== track) return false;
+    if (item.archived && !filters.archived.checked) return false;
     const query = filters.search.value.trim().toLocaleLowerCase();
     if (query && ![item.display_name, item.basename, item.track].some((text) => text && text.toLocaleLowerCase().includes(query))) return false;
     return true;
   }
-  const filtering = () => Boolean(filters.search.value.trim() || filters.state.value || filters.track.value || filters.archived.value !== "active");
+  const filtering = () => Boolean(filters.search.value.trim());
 
-  function updateTracks() {
-    const current = filters.track.value;
-    const names = [...new Set(items.map((item) => item.track).filter(Boolean))].sort();
-    for (const option of [...filters.track.options].slice(2)) option.remove();
-    for (const name of names) filters.track.append(el("option", {value: name, text: name}));
-    filters.track.value = [...filters.track.options].some((option) => option.value === current) ? current : "";
+  // Said only when it matters: a ready recording needs no status, just its Open button.
+  function statusNote(item) {
+    const words = item.integrity === "invalid" ? item.problem
+      : ["verifying", "recording"].includes(item.integrity) ? `${integrityLabels[item.integrity]}…`
+      : item.analysis === "analysing" ? "Analysing…"
+      : item.analysis && !["ready", "unanalysed"].includes(item.analysis) ? item.analysis_note || analysisNotes[item.analysis] || analysisLabels[item.analysis]
+      : item.changed_since_verification ? "Changed since it was checked"
+      : item.recording_interrupted && item.integrity === "interrupted" ? "Recording was interrupted"
+      : item.integrity === "verified" && !item.analysis ? "Saved analyses can’t be read" : "";
+    if (!words) return null;
+    const state = item.integrity === "verified" ? item.analysis || "unavailable" : item.integrity;
+    return el("span", {className: "state-tag", "data-state": state, text: words});
   }
 
-  function stateCell(item) {
-    const cell = el("td", {className: "state-cell"},
-      el("span", {className: "state-tag", "data-state": item.integrity, text: integrityLabels[item.integrity] || "Unknown"}));
-    if (item.problem) cell.append(el("span", {className: "state-cell__note", text: item.problem}));
-    else if (item.changed_since_verification) cell.append(el("span", {className: "state-cell__note", text: "Changed since last check"}));
-    if (item.recording_interrupted && item.integrity !== "interrupted") cell.append(el("span", {className: "state-cell__note", text: "Recording was interrupted"}));
-    return cell;
-  }
-
-  function analysisCell(item) {
-    const cell = el("td");
-    if (item.results.length) {
-      const links = el("ul", {className: "result-links"});
-      // Several results of one recording are told apart by their stored laps (and algorithm when
-      // the laps alone repeat), in visible link text rather than only a hover title.
-      const labels = item.results.map((result) => result.label);
-      item.results.forEach((result, index) => {
-        let text = "Open analysis";
-        if (item.results.length > 1) {
-          text = result.label || `Analysis ${index + 1}`;
-          if (result.label && labels.filter((label) => label === result.label).length > 1) text += ` · algorithm ${result.algorithm_version}`;
-        }
-        links.append(el("li", {}, el("a", {href: `/workspace/${encodeURIComponent(result.bundle_id)}`,
-          text, title: `Algorithm ${result.algorithm_version}`})));
-      });
-      cell.append(links);
-      if (item.integrity === "verified") {
-        cell.append(el("a", {className: "result-links__choose", href: `/analysis/${encodeURIComponent(item.id)}`,
-          "data-action": "choose-laps", text: "Choose laps", title: `Choose the reference and comparison laps for ${title(item)}`}));
-      }
-    } else if (item.analysis) {
-      cell.className = "state-cell";
-      cell.append(el("span", {className: "state-tag", "data-state": item.analysis, text: analysisLabels[item.analysis]}));
-      const note = item.analysis_note || analysisNotes[item.analysis];
-      if (note) cell.append(el("span", {className: "state-cell__note", text: note}));
-    } else {
-      const text = {verified: "Library unavailable", invalid: "Not analysable", recording: "Still recording"}[item.integrity] || "Verify first";
-      cell.append(el("span", {className: "unknown", text, title: "Analysis results are matched by the verified file digest."}));
-    }
-    return cell;
-  }
+  // "Open" goes to the fullest comparison; the others are listed under the name.
+  const main = (item) => item.results.reduce((best, result) => result.comparison_laps.length > best.comparison_laps.length ? result : best);
+  const workspace = (result) => `/workspace/${encodeURIComponent(result.bundle_id)}`;
 
   function nameCell(item) {
     const head = el("th", {scope: "row", className: "name-cell"});
@@ -159,9 +115,17 @@
       input.addEventListener("input", () => { draft = input.value; });
       head.append(form);
     } else {
-      head.append(el("span", {className: "name-cell__title", text: title(item)}));
-      if (item.display_name) head.append(el("span", {className: "name-cell__file", text: item.basename}));
-      if (item.archived) head.append(el("span", {className: "tag", text: "Archived"}));
+      head.append(item.results.length
+        ? el("a", {className: "name-cell__title", href: workspace(main(item)), "data-action": "title", text: title(item), title: item.basename})
+        : el("span", {className: "name-cell__title", text: title(item), title: item.basename}));
+      if (item.archived) head.append(" ", el("span", {className: "tag", text: "Archived"}));
+      // More than one analysis: each lap choice opens its own.
+      if (item.results.length > 1) head.append(el("ul", {className: "result-links", "aria-label": `Analyses of ${title(item)}`},
+        ...item.results.map((result, index) => {
+          const repeated = result.label && item.results.filter((other) => other.label === result.label).length > 1;
+          const text = result.label || `Analysis ${index + 1}`;
+          return el("li", {}, el("a", {href: workspace(result), text: repeated ? `${text} · algorithm ${result.algorithm_version}` : text}));
+        })));
     }
     return head;
   }
@@ -170,23 +134,27 @@
   function actionsCell(item) {
     const busy = Boolean(job) || recovering;
     const fresh = item.integrity === "unverified" || item.integrity === "interrupted";
-    const cell = el("td", {className: "row-actions"}), set = el("div", {className: "row-actions__set"});
+    const cell = el("td", {className: "row-actions"}), set = el("div", {className: "row-actions__set"}, statusNote(item));
     const button = (action, text, onclick, primary) => el("button", {type: "button", "data-action": action, text, onclick,
       className: `btn btn--small ${primary ? "btn--primary" : "btn--quiet"}`, "aria-label": `${text} ${title(item)}`});
     const lock = (node) => { node.disabled = busy; return node; };
-    if (item.can_analyse) {
+    if (item.results.length) {
+      set.append(el("a", {className: "btn btn--small", href: workspace(main(item)), "data-action": "open", "aria-label": `Open ${title(item)}`, text: "Open"}));
+    } else if (item.can_analyse) {
       const again = item.analysis === "failed" || item.analysis === "interrupted";
       set.append(lock(button("analyse", again ? "Analyse again" : "Analyse", () => begin(item, "analyze"), true)));
     } else if (item.can_verify && fresh) {
       set.append(lock(button("verify-analyse", "Verify and analyse", () => begin(item, "verify", true), true)));
     }
     const menu = el("div", {className: "row-more__menu"});
+    if (item.results.length && item.integrity === "verified") menu.append(el("a", {className: "btn btn--small btn--quiet",
+      href: `/analysis/${encodeURIComponent(item.id)}`, "data-action": "choose-laps", "aria-label": `Choose laps for ${title(item)}`, text: "Choose laps"}));
     if (item.can_verify) menu.append(lock(button("verify", fresh ? "Verify only" : "Verify again", () => begin(item, "verify"))));
     menu.append(button("rename", "Rename", () => { editing = item.id; draft = null; render(); get(`rename-${item.id}`).focus(); }),
       button("archive", item.archived ? "Unarchive" : "Archive", () => mutate(`/api/app/v1/captures/${item.id}/archive`,
         {archived: !item.archived}, `${item.archived ? "Unarchived" : "Archived"} “${title(item)}”.`, null, null)));
     const more = el("details", {className: "row-more", "data-row": item.id},
-      el("summary", {"aria-label": `More actions for ${title(item)}`, "data-action": "more", text: "More"}), menu);
+      el("summary", {"aria-label": `More actions for ${title(item)}`, "data-action": "more", text: "⋯"}), menu);
     set.append(more);
     cell.append(set);
     return cell;
@@ -235,12 +203,9 @@
     const archivedCount = items.filter((item) => item.archived).length;
     const count = (n, word) => `${grouped.format(n)} ${word}${n === 1 ? "" : "s"}`;
     summary.textContent = filtering()
-      ? `${count(visible.length, "recording")} of ${grouped.format(items.length)} ${visible.length === 1 ? "matches" : "match"} these filters.`
+      ? `${count(visible.length, "recording")} of ${grouped.format(items.length)} ${visible.length === 1 ? "matches" : "match"}.`
       : `${count(items.length - archivedCount, "recording")}${archivedCount ? ` · ${grouped.format(archivedCount)} archived` : ""}.`;
-    const filterCount = get("inventory-filter-count");
-    const extraFilters = Number(Boolean(filters.state.value)) + Number(Boolean(filters.track.value)) + Number(filters.archived.value !== "active");
-    filterCount.hidden = !extraFilters;
-    filterCount.textContent = `${extraFilters} active`;
+    get("inventory-archived-option").hidden = !archivedCount;
     if (unchanged) return;
     const restore = keepPlace();
     list.replaceChildren();
@@ -253,23 +218,23 @@
       return;
     }
     if (!visible.length) {
-      list.append(el("div", {className: "empty"}, el("p", {text: "No recordings match these filters."}),
-        el("button", {className: "btn", type: "button", text: "Clear filters", onclick: clearFilters})));
+      list.append(el("div", {className: "empty"}, el("p", {text: "No recordings match."}),
+        el("button", {className: "btn", type: "button", text: "Clear search", onclick: clearFilters})));
       return;
     }
-    const labels = ["Recording", "Track", "Recorded", "State", "Analysis", "Actions"];
-    const head = el("thead", {}, el("tr", {}, ...labels.map((label) => el("th", {scope: "col", text: label}))));
+    const labels = ["Recording", "Track", "Recorded", "Actions"];
+    const head = el("thead", {}, el("tr", {}, ...labels.map((label) => label === "Actions" ? el("th", {scope: "col"}, el("span", {className: "visually-hidden", text: label})) : el("th", {scope: "col", text: label}))));
     const body = el("tbody");
     const note = (text) => text ? el("span", {className: "cell-note", text}) : null;
     for (const item of visible) {
       const unknown = (value) => value ? document.createTextNode(value) : el("span", {className: "unknown", text: "Unknown"});
-      const recorded = clock(item.created_unix_ns), length = duration(item.observed_duration_ns);
+      const recorded = clock(item.created_unix_ns);
       const seen = recorded || !item.first_seen ? null : stamp(item.first_seen * 1000);
       body.append(el("tr", {"data-id": item.id, "data-integrity": item.integrity},
         nameCell(item),
-        el("td", {}, el("span", {"data-track": ""}, unknown(item.track)), note(item.session)),
-        el("td", {}, unknown(recorded), note(length ? `${length} long` : seen ? `Added ${seen}` : null)),
-        stateCell(item), analysisCell(item), actionsCell(item)));
+        el("td", {}, el("span", {"data-track": ""}, unknown(item.track))),
+        el("td", {}, recorded || !seen ? unknown(recorded) : note(`Added ${seen}`)),
+        actionsCell(item)));
     }
     // Narrow screens stack each row; every value keeps its column name.
     for (const row of body.rows) Array.from(row.cells).forEach((cell, index) => { if (index) cell.dataset.label = labels[index]; });
@@ -342,7 +307,7 @@
     } catch (error) {
       // Say the list is out of date rather than show a stale count as current.
       if (!get("analysed-stale")) {
-        get("analysed-heading").after(el("p", {className: "notice", id: "analysed-stale"},
+        get("analysed-count").after(el("p", {className: "notice", id: "analysed-stale"},
           "This list may be out of date. ", el("a", {href: window.location.pathname + window.location.search, text: "Reload this list"})));
       }
     } finally {
@@ -385,7 +350,6 @@
       if (recovering) recoveryTimer = setTimeout(load, 1000);
       loaded = true;
       errorLine.textContent = "";
-      updateTracks();
       renderJob();
       render();
     } catch (error) {
@@ -488,6 +452,7 @@
     const menu = event.key === "Escape" && event.target.closest(".row-more[open]");
     if (menu) { menu.open = false; menu.querySelector("summary").focus(); }
   });
-  get("inventory-refresh").addEventListener("click", () => { message.textContent = ""; load(); });
+  // Files copied into the folder show up when the reader comes back to this tab.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && loaded && !job) load(); });
   load();
 })();

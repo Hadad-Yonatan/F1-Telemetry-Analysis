@@ -69,13 +69,13 @@ class AnalysisBrowserTests(unittest.TestCase):
         return page
 
     def row(self, page, text):
-        return page.locator("#inventory-list tbody tr", has_text=text)
+        return page.locator("#inventory-list tbody tr", has_text=text.removesuffix(".f1cap"))
 
     def verify(self, page, name):
         row = self.row(page, name)
         row.locator("summary").click()
         row.get_by_role("button", name="Verify only").click()
-        expect(row.locator(".state-tag").first).to_have_text("Verified", timeout=10000)
+        expect(row).to_have_attribute("data-integrity", "verified", timeout=10000)
         page.locator("#inventory-message").evaluate("node => node.textContent = ''")
 
     def screenshot(self, page, name):
@@ -98,7 +98,7 @@ class AnalysisBrowserTests(unittest.TestCase):
 
     def analyse_to_ready(self, page, name):
         row = self.row(page, name)
-        expect(row).to_contain_text("Unanalysed")
+        name = name.removesuffix(".f1cap")
         self.hold.touch()
         row.get_by_role("button", name=f"Analyse {name}").click()
         panel = page.locator("#inventory-job")
@@ -116,7 +116,7 @@ class AnalysisBrowserTests(unittest.TestCase):
         self.hold.unlink()
         expect(page.locator("#inventory-message")).to_contain_text("Analysis ready.", timeout=15000)
         expect(panel).to_be_hidden()
-        expect(row).to_contain_text("Open analysis")
+        expect(row.get_by_role("link", name=f"Open {name}")).to_be_visible()
         expect(row.get_by_role("button", name=f"Analyse {name}")).to_have_count(0)
         # The analysed-sessions list refreshes in place: the new result is listed, nothing reads as stale.
         bundle_id = page.locator("#inventory-message").get_by_role("link", name="Open analysis").get_attribute("href").rsplit("/", 1)[1]
@@ -142,9 +142,11 @@ class AnalysisBrowserTests(unittest.TestCase):
         row = self.row(page, "monza-hotlap.f1cap")
         # One filled action per row; the rest waits under More.
         expect(row.locator(".btn--primary")).to_have_count(1)
-        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        row.get_by_role("button", name="Verify and analyse monza-hotlap").click()
         expect(page.locator("#inventory-message").get_by_role("link", name="Open analysis")).to_be_visible(timeout=30000)
-        expect(row.locator(".state-tag").first).to_have_text("Verified")
+        # Done: one plain Open, and no status to read.
+        expect(row.locator(".btn--primary, .state-tag")).to_have_count(0)
+        expect(row.get_by_role("link", name="Open monza-hotlap")).to_be_visible()
         self.assert_clean(page)
 
     def test_a_recording_that_fails_verification_is_not_analysed(self):
@@ -154,8 +156,9 @@ class AnalysisBrowserTests(unittest.TestCase):
         path.write_bytes(content)
         page = self.page()
         row = self.row(page, "monza-hotlap.f1cap")
-        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
-        expect(row.locator(".state-tag").first).to_have_text("Invalid", timeout=10000)
+        row.get_by_role("button", name="Verify and analyse monza-hotlap").click()
+        expect(row).to_have_attribute("data-integrity", "invalid", timeout=10000)
+        expect(row.locator(".state-tag")).not_to_be_empty()
         expect(page.locator("#inventory-job")).to_be_hidden()
         self.assertFalse((self.runtime.root / "analysis").exists() and any((self.runtime.root / "analysis").iterdir()))
         self.assert_clean(page)
@@ -164,10 +167,10 @@ class AnalysisBrowserTests(unittest.TestCase):
         page = self.page()
         self.verify(page, "monza-hotlap.f1cap")
         self.hold.touch()
-        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Analyse monza-hotlap.f1cap").click()
+        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Analyse monza-hotlap").click()
         other = self.row(page, "single-lap.f1cap")
         other.locator("summary").click()
-        other.get_by_role("button", name="Rename single-lap.f1cap").click()
+        other.get_by_role("button", name="Rename single-lap").click()
         field = page.locator("#inventory-list input")
         expect(field).to_be_focused()
         page.keyboard.type("Half typed")
@@ -178,7 +181,7 @@ class AnalysisBrowserTests(unittest.TestCase):
         expect(field).to_have_value("Half typed")
         self.hold.unlink()
         expect(page.locator("#inventory-message")).to_contain_text("Analysis ready", timeout=30000)
-        expect(self.row(page, "monza-hotlap.f1cap")).to_contain_text("Open analysis")
+        expect(self.row(page, "monza-hotlap.f1cap").get_by_role("link", name="Open monza-hotlap")).to_be_visible()
         expect(field).to_have_value("Half typed")
         expect(field).to_be_focused()
         self.assertEqual(field.evaluate("node => node.selectionStart"), len("Half type"))
@@ -191,7 +194,7 @@ class AnalysisBrowserTests(unittest.TestCase):
             if (String(url).endsWith("/verify")) await new Promise((done) => setTimeout(done, 1000));
             return real(url, options); }; }""")
         row = self.row(page, "monza-hotlap.f1cap")
-        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        row.get_by_role("button", name="Verify and analyse monza-hotlap").click()
         search = page.get_by_label("Search recordings", exact=True)
         search.click()
         expect(page.get_by_role("button", name="Cancel verification")).to_be_visible(timeout=10000)
@@ -201,7 +204,7 @@ class AnalysisBrowserTests(unittest.TestCase):
     def test_the_automatic_second_step_never_takes_focus(self):
         self.hold.touch()
         page = self.page()
-        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Verify and analyse monza-hotlap").click()
         expect(page.get_by_role("button", name="Cancel verification")).to_be_focused()
         expect(page.locator("#inventory-job-meta")).to_contain_text("analysis starts next, keep this page open")
         search = page.get_by_label("Search recordings", exact=True)
@@ -223,12 +226,12 @@ class AnalysisBrowserTests(unittest.TestCase):
             if (String(url).endsWith("/captures")) { document.body.dataset.gap = "1"; await new Promise((done) => setTimeout(done, 1500)); }
             return real(url, options); }; }""")
         row = self.row(page, "monza-hotlap.f1cap")
-        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        row.get_by_role("button", name="Verify and analyse monza-hotlap").click()
         expect(page.locator("body")).to_have_attribute("data-gap", "1", timeout=10000)
         page.locator("#inventory-cancel").click()
         expect(page.locator("#inventory-message")).to_have_text("Cancelled before analysis started. The recording stays verified.")
-        expect(row.locator(".state-tag").first).to_have_text("Verified", timeout=10000)
-        expect(row.get_by_role("button", name="Analyse monza-hotlap.f1cap", exact=True)).to_be_enabled()
+        expect(row).to_have_attribute("data-integrity", "verified", timeout=10000)
+        expect(row.get_by_role("button", name="Analyse monza-hotlap", exact=True)).to_be_enabled()
         self.assertFalse((self.runtime.root / "analysis").exists() and any((self.runtime.root / "analysis").iterdir()))
         self.assert_clean(page)
 
@@ -237,13 +240,12 @@ class AnalysisBrowserTests(unittest.TestCase):
         self.verify(page, "monza-hotlap.f1cap")
         self.hold.touch()
         row = self.row(page, "monza-hotlap.f1cap")
-        row.get_by_role("button", name="Analyse monza-hotlap.f1cap").click()
-        expect(page.locator("#inventory-job-title")).to_have_text("Analysing monza-hotlap.f1cap")
+        row.get_by_role("button", name="Analyse monza-hotlap").click()
+        expect(page.locator("#inventory-job-title")).to_have_text("Analysing monza-hotlap")
         page.get_by_role("button", name="Cancel analysis").click()
         expect(page.locator("#inventory-message")).to_have_text("Cancelled. Nothing from this run was saved.", timeout=10000)
         expect(page.locator("#inventory-job")).to_be_hidden()
-        expect(row).to_contain_text("Unanalysed")
-        expect(row.get_by_role("button", name="Analyse monza-hotlap.f1cap")).to_be_enabled()
+        expect(row.get_by_role("button", name="Analyse monza-hotlap")).to_be_enabled()
         self.assertFalse((self.runtime.root / "analysis").exists() and any((self.runtime.root / "analysis").iterdir()))
         self.assert_clean(page)
 
@@ -254,21 +256,20 @@ class AnalysisBrowserTests(unittest.TestCase):
                 if width == 1440:
                     self.verify(page, "single-lap.f1cap")
                     row = self.row(page, "single-lap.f1cap")
-                    row.get_by_role("button", name="Analyse single-lap.f1cap").click()
+                    row.get_by_role("button", name="Analyse single-lap").click()
                     expect(page.locator("#inventory-message")).to_contain_text("No comparable laps", timeout=15000)
                     self.verify(page, "monza-hotlap.f1cap")
                     with patch.object(app_analysis, "_verified", side_effect=ValueError("broken")):
-                        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Analyse monza-hotlap.f1cap").click()
+                        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Analyse monza-hotlap").click()
                         expect(page.locator("#inventory-message")).to_contain_text(
                             "The analysis produced an incomplete result.", timeout=15000)
                     page.reload()
                 row = self.row(page, "single-lap.f1cap")
-                expect(row).to_contain_text("No comparable laps")
                 expect(row).to_contain_text("Needs two valid laps")
-                expect(row.get_by_role("button", name="Analyse single-lap.f1cap")).to_have_count(0)
+                expect(row.get_by_role("button", name="Analyse single-lap")).to_have_count(0)
                 failed = self.row(page, "monza-hotlap.f1cap")
                 expect(failed).to_contain_text("Analysis failed")
-                expect(failed.get_by_role("button", name="Analyse again monza-hotlap.f1cap")).to_be_visible()
+                expect(failed.get_by_role("button", name="Analyse again monza-hotlap")).to_be_visible()
                 self.screenshot(page, "no-laps-failed")
                 self.assert_clean(page)
 
@@ -278,12 +279,11 @@ class AnalysisBrowserTests(unittest.TestCase):
         page = self.page()
         self.verify(page, "practice.f1cap")
         practice = self.row(page, "practice.f1cap")
-        expect(practice).to_contain_text("Not analysable")
         expect(practice).to_contain_text("Only Time Trial can be analysed")
-        expect(practice.get_by_role("button", name="Analyse practice.f1cap")).to_have_count(0)
+        expect(practice.get_by_role("button", name="Analyse practice")).to_have_count(0)
         unverified = self.row(page, "monza-hotlap.f1cap")
-        expect(unverified).to_contain_text("Verify first")
-        expect(unverified.get_by_role("button", name="Analyse monza-hotlap.f1cap", exact=True)).to_have_count(0)
+        expect(unverified.get_by_role("button", name="Verify and analyse monza-hotlap")).to_be_visible()
+        expect(unverified.get_by_role("button", name="Analyse monza-hotlap", exact=True)).to_have_count(0)
         self.assert_clean(page)
 
 

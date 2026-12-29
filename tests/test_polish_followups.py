@@ -92,14 +92,14 @@ class DemoPageTests(unittest.TestCase):
         cls.comparisons = LibraryService(result.roots.library_database).list_comparisons(result.bundle_id)
         cls.client = create_app(cls.runtime).test_client()
 
-    def test_workspace_laps_table_and_findings_use_a_typographic_minus(self):
+    def test_workspace_lap_tabs_and_sectors_use_a_typographic_minus(self):
         deltas = [item["official_delta_s"] for item in self.comparisons]
         self.assertTrue(deltas and all(value < 0 for value in deltas), deltas)
         page = self.client.get("/demo/workspace")
         self.assertEqual(page.status_code, 200)
-        table = re.search(r'<table class="workspace-laps">.*?</table>', page.text, re.S)[0]
+        tabs = re.search(r'<nav class="laps".*?</nav>', page.text, re.S)[0]
         for value in deltas:
-            self.assertIn(f"{MINUS}{abs(value):.3f} s", table)
+            self.assertIn(f"{MINUS}{abs(value):.3f} s", tabs)
             self.assertNotIn(f"{value:+.3f} s", page.text)
 
     def test_demo_report_view_follows_the_real_artifact_rule(self):

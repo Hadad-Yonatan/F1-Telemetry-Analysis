@@ -16,12 +16,12 @@ from f1_telemetry.library import import_bundles, init_library
 from tests.test_app_runtime import free_port
 from tests.test_library import write_fixture
 
-APP_PAGES = {"/": "Record", "/sessions": "Sessions", "/analysis": "Analysis", "/settings": "Settings"}
+APP_PAGES = {"/": "Record", "/sessions": "Sessions", "/settings": "Settings"}
 
 
 def current_nav(html):
-    # Each entry is a decorative icon followed by its visible label.
-    return re.findall(r'<a href="[^"]*" aria-current="page"><svg[^>]*aria-hidden="true".*?</svg>([^<]+)</a>', html, re.S)
+    nav = re.search(r'<nav class="primary-nav".*?</nav>', html, re.S)[0]
+    return re.findall(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', nav)
 
 
 @unittest.skipUnless(find_spec("flask"), "requires optional library extra")
@@ -97,20 +97,20 @@ class AppShellTests(unittest.TestCase):
         frame = self.client.get(f"/reports/{self.bundle_id}").text
         self.assertIn('sandbox="allow-scripts allow-downloads"', frame)
 
-    def test_analysis_index_lists_recordings_without_mutation_controls(self):
-        analysis = self.client.get("/analysis").text
-        self.assertIn("Analysed recordings", analysis)
-        self.assertIn('href="/sessions#recordings-heading"', analysis)
-        self.assertIn('id="lap-picker-retry" type="button" hidden', analysis)
-        self.assertNotIn('name="csrf-token"', analysis)
-        # Settings hosts real controls since Task 9 (tests/test_app_settings.py).
+    def test_the_former_analysis_index_leads_to_the_one_list(self):
+        page = self.client.get("/analysis")
+        self.assertEqual((page.status_code, page.headers["Location"]), (302, "/sessions"))
+        sessions = self.client.get("/sessions").text
+        self.assertRegex(sessions, r'<details class="library" id="library">\s*<summary id="analysed-heading">All saved analyses')
+        # A filtered link opens what it filters.
+        self.assertIn('id="library" open>', self.client.get("/sessions?mode=race").text)
+
+    def test_settings_shows_the_port_first_and_keeps_maintenance_folded(self):
         settings = self.client.get("/settings").text
         self.assertIn(f">{self.runtime.udp_port}<", settings)
         self.assertIn(str(self.runtime.root), settings)
         self.assertIn('href="/experiments"', settings)
-        main = analysis.split('<main', 1)[1]
-        for control in ("<form", "<input", "<select", "<textarea"):
-            self.assertNotIn(control, main)
+        self.assertIn('<details class="maintenance" id="maintenance"><summary>Storage and maintenance</summary>', settings)
 
     def test_status_snapshot_reflects_active_recording_and_last_operation(self):
         idle = self.client.get("/sessions").text
@@ -118,7 +118,7 @@ class AppShellTests(unittest.TestCase):
         self.assertIn("No recording in progress", idle)
         headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token}
         job = self.client.post("/api/app/v1/record", headers=headers, json={"request_id": uuid.uuid4().hex}).json["data"]["job"]
-        for path in ("/sessions", "/analysis", "/settings", f"/sessions/{self.bundle_id}"):
+        for path in ("/sessions", "/settings", f"/sessions/{self.bundle_id}"):
             html = self.client.get(path).text
             self.assertIn('data-state="waiting" data-kind="record"', html, path)
             self.assertIn("Open recording", html, path)

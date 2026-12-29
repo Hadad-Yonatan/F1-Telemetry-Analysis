@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Sequence
 
-from flask import abort, jsonify, render_template, request, url_for
+from flask import abort, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import make_server
 
@@ -23,7 +23,7 @@ from f1_telemetry.app_analysis import CaptureAnalysis, format_lap_time, lap_reas
 from f1_telemetry.app_inventory import CaptureInventory, analysed_recordings, result_labels
 from f1_telemetry.app_runtime import ID, AppError, RecordingRuntime, TERMINAL, safe_path
 from f1_telemetry.app_settings import lan_address, register_settings
-from f1_telemetry.app_workspace import REPORT_NAVIGATION_MARKER, seconds
+from f1_telemetry.app_workspace import chart_data, seconds
 from f1_telemetry.app_workspace import findings as workspace_findings
 from f1_telemetry.demo import DEMO_LABEL, DEMO_TRACK_LABEL, DemoJobs, demo_roots
 from f1_telemetry.library import init_library
@@ -189,7 +189,7 @@ def create_app(runtime: RecordingRuntime):
     @app.get("/analysis/<capture_id>")
     def analysis_page(capture_id=None):
         if capture_id is None:
-            return render_template("analysis.html")
+            return redirect(url_for("sessions"))  # one list: recordings and their analyses
         if not ID.fullmatch(capture_id):
             abort(404)
         # Choosing laps starts analyses from this page, so it carries the mutation token.
@@ -198,11 +198,7 @@ def create_app(runtime: RecordingRuntime):
     library = LibraryService(runtime.library_database)
 
     def workspace_capture(digest):
-        """The verified recording in this app that a result came from (read-only).
-
-        Returns (capture, lookup) where lookup is "found", "not_found" or "unavailable"
-        (app storage could not be read): the workspace then omits the recording identity.
-        """
+        """The verified recording in this app that a result came from (read-only), or None."""
         try:
             with closing(runtime._connect()) as db:
                 row = db.execute(
@@ -211,8 +207,8 @@ def create_app(runtime: RecordingRuntime):
                     "WHERE v.sha256 = ? AND v.status = 'verified' ORDER BY c.basename LIMIT 1",
                     (digest,)).fetchone()
         except (AppError, sqlite3.Error, OSError):
-            return None, "unavailable"
-        return (None, "not_found") if row is None else (dict(row), "found")
+            return None
+        return None if row is None else dict(row)
 
     def workspace_track(service, bundle_id):
         """The selected corner-catalog layout from the verified analysis.json, if any."""
@@ -226,16 +222,19 @@ def create_app(runtime: RecordingRuntime):
             return None
         return (document.get("corner_catalog") or {}).get("selected_track")
 
-    def report_navigable(service, bundle_id):
-        """Whether this result's verified report accepts chart-range links (newer reports only)."""
-        entry = service.get_artifact(bundle_id, "report.html", manifested_only=True)
-        try:
-            return entry is not None and REPORT_NAVIGATION_MARKER in _artifact_bytes(entry, "report.html")
-        except (HTTPException, OSError):
-            return False
+    def workspace_lap(comparisons):
+        """The compared lap to show: ``?lap=N``, else the one closest to the reference (as in the report)."""
+        laps = [item["comparison_lap"] for item in comparisons]
+        wanted = request.args.get("lap")
+        if wanted is None:
+            return min(comparisons, key=lambda item: (abs(item["official_delta_s"]), item["comparison_lap"]),
+                       default={"comparison_lap": None})["comparison_lap"]
+        if not wanted.isascii() or not wanted.isdecimal() or int(wanted[:4]) not in laps or len(wanted) > 3:
+            abort(404, description="This lap is not part of the analysis.")
+        return int(wanted)
 
     def render_workspace(service, bundle_id, *, demo=False):
-        """One analysis result: identity, canonical values and findings outside, the verified report inside.
+        """One analysis result, one compared lap at a time: where it lost time, beside its charts.
 
         The demo workspace reads only the separate demo index (``demo=True``): it is
         labelled synthetic, never looks up the app's recordings, and its links stay
@@ -247,48 +246,50 @@ def create_app(runtime: RecordingRuntime):
         times = {lap.number: lap.official_lap_time_ms for lap in service.list_laps(bundle_id)}
         comparisons = service.list_comparisons(bundle_id)
         reference = comparisons[0]["reference_lap"] if comparisons else None
+        shown = workspace_lap(comparisons)
+        page = {"endpoint": "demo_workspace"} if demo else {"endpoint": "workspace_page", "bundle_id": bundle_id}
         laps = [{"number": item["comparison_lap"], "delta": seconds(item["official_delta_s"], signed=True),
                  "sectors": [seconds(value, signed=True) or "Unavailable" for value in item.get("sector_deltas_s") or ()],
-                 "time": format_lap_time(times[item["comparison_lap"]]) if times.get(item["comparison_lap"]) else None}
-                for item in comparisons]
+                 "time": format_lap_time(times[item["comparison_lap"]]) if times.get(item["comparison_lap"]) else None,
+                 "url": url_for(**page, lap=item["comparison_lap"])}
+                for item in sorted(comparisons, key=lambda item: item["comparison_lap"])]
         if demo:
-            capture, lookup = None, "demo"
+            capture = None
             change = url_for("demo_page", _anchor="demo-laps") if reference is not None else None
-            frame_url = url_for("demo_artifact", bundle_id=bundle_id, name="report.html", embed=1)
-            links = dict(crumb=(url_for("demo_page"), "Synthetic demo"), back=(url_for("demo_page"), "Back to demo"),
+            links = dict(back=(url_for("demo_page"), "Demo"), details=None,
                          download=(url_for("demo_artifact", bundle_id=bundle_id, name="report.html"),
                                    "synthetic-demo-report.html"),
-                         name="Synthetic demo session", track=DEMO_TRACK_LABEL)
+                         data=url_for("demo_traces", lap=shown), name="Synthetic demo session", track=DEMO_TRACK_LABEL)
         else:
-            capture, lookup = workspace_capture(session.capture_sha256)
+            capture = workspace_capture(session.capture_sha256)
             change = None
             if capture is not None and reference is not None:
                 change = url_for("analysis_page", capture_id=capture["id"], reference=reference,
-                                 compare=",".join(str(lap["number"]) for lap in sorted(laps, key=lambda lap: lap["number"])))
-            frame_url = url_for("artifact", bundle_id=bundle_id, name="report.html", embed=1)
-            links = dict(crumb=(url_for("sessions"), "Sessions"),
-                         back=(url_for("session_page", bundle_id=bundle_id), "Back to session"),
+                                 compare=",".join(str(lap["number"]) for lap in laps))
+            links = dict(back=(url_for("sessions"), "Sessions"), details=url_for("session_page", bundle_id=bundle_id),
                          download=(url_for("artifact", bundle_id=bundle_id, name="report.html"), "report.html"),
-                         name=None, track=None)
-        navigable = report_navigable(service, bundle_id)
+                         data=url_for("workspace_traces", bundle_id=bundle_id, lap=shown), name=None, track=None)
+        found = workspace_findings(comparisons, workspace_track(service, bundle_id))
+        motion = service.get_motion(bundle_id)
+        return render_template(
+            "workspace.html", session=session.summary, capture=capture, change_url=change, reference=reference,
+            reference_time=format_lap_time(times[reference]) if times.get(reference) else None,
+            laps=laps, lap=next((lap for lap in laps if lap["number"] == shown), None),
+            losses=next((item["regions"] for item in found["comparisons"] if item["lap"] == shown), []),
+            track_map=bool(motion and motion.get("transform")), calibrated=found["calibrated"],
+            demo=demo, links=links)
 
-        def chart_link(lap, index):
-            return f"{frame_url}#comparison={lap}&region={index}" if navigable else None
-
-        shown = workspace_findings(comparisons, service.get_consistency(bundle_id), workspace_track(service, bundle_id),
-                                   chart_link, session.summary.track_length_m)
-        regions = {item["lap"]: item["regions"] for item in shown["comparisons"]}
-        for lap in laps:
-            lap["regions"] = regions.get(lap["number"], [])
-        response_ = app.make_response(render_template(
-            "workspace.html", session=session.summary, capture=capture, capture_lookup=lookup, change_url=change,
-            reference=reference, reference_time=format_lap_time(times[reference]) if times.get(reference) else None,
-            laps=laps, motion=service.get_motion(bundle_id), corners=bool(service.list_corners(bundle_id)),
-            frame_url=frame_url, navigable=navigable, demo=demo, links=links,
-            findings=shown))
-        # Own-app scripts plus only same-origin frames; the frame itself keeps the artifact sandbox.
-        response_.headers["Content-Security-Policy"] = APP_CSP + "; frame-src 'self'"
-        return response_
+    def workspace_data(service, bundle_id):
+        """The charts' numbers, read from this result's verified report (any report version)."""
+        entry = service.get_artifact(bundle_id, "report.html", manifested_only=True)
+        shown = workspace_lap(service.list_comparisons(bundle_id)) if entry is not None else None
+        transform = (service.get_motion(bundle_id) or {}).get("transform") or {}
+        data = None if shown is None else chart_data(
+            _artifact_bytes(entry, "report.html"), shown, workspace_track(service, bundle_id),
+            transform.get("forward_world_xz"))
+        if data is None:
+            abort(404, description="This analysis holds no chart data.")
+        return response(data)
 
     @app.get("/workspace/<bundle_id>")
     def workspace_page(bundle_id):
@@ -296,8 +297,14 @@ def create_app(runtime: RecordingRuntime):
             abort(404)
         return render_workspace(library, bundle_id)
 
+    @app.get("/api/app/v1/workspace/<bundle_id>/traces")
+    def workspace_traces(bundle_id):
+        if _DIGEST.fullmatch(bundle_id) is None:
+            abort(404)
+        return workspace_data(library, bundle_id)
+
     register_demo(app, runtime, token=token, run=run, body=body, response=response,
-                  render_workspace=render_workspace)
+                  render_workspace=render_workspace, workspace_data=workspace_data)
 
     @app.get("/api/app/v1/status")
     def status():
@@ -397,7 +404,7 @@ def _real_directory(path: Path) -> bool:
     return stat.S_ISDIR(info.st_mode) and path.resolve() == path
 
 
-def register_demo(app, runtime: RecordingRuntime, *, token, run, body, response, render_workspace):
+def register_demo(app, runtime: RecordingRuntime, *, token, run, body, response, render_workspace, workspace_data):
     """Open Demo: build, choose laps, inspect and reset the synthetic demo (see docs/offline-demo-v1.md).
 
     The demo has its own fixed roots and index under ``<data root>/demo``; these
@@ -457,6 +464,13 @@ def register_demo(app, runtime: RecordingRuntime, *, token, run, body, response,
         if service is None:
             abort(404, description="There is no synthetic demo yet. Open the demo first.")
         return render_workspace(service, bundle_id, demo=True)
+
+    @app.get("/api/app/v1/demo/traces")
+    def demo_traces():
+        service, bundle_id = current()
+        if service is None:
+            abort(404, description="There is no synthetic demo yet. Open the demo first.")
+        return workspace_data(service, bundle_id)
 
     @app.get("/demo/artifacts/<bundle_id>/<name>")
     def demo_artifact(bundle_id, name):

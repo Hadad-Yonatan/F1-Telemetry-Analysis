@@ -55,18 +55,18 @@ class SessionResultsBrowserTests(unittest.TestCase):
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(self.base + "/sessions")
-                row = page.locator("#inventory-list tbody tr", has_text="silverstone.f1cap")
+                row = page.locator("#inventory-list tbody tr", has_text="silverstone")
                 if width == 1440:
                     row.locator("summary").click()
                     row.get_by_role("button", name="Verify only").click()
                 links = row.locator(".result-links a")
                 expect(links).to_have_count(2, timeout=15000)
-                # Visible link text names each result's laps; the hover title only adds the algorithm.
+                # Visible link text names each result's laps.
                 expect(links).to_have_text(sorted(LABELS))
                 for label in LABELS:
                     link = row.get_by_role("link", name=label)
                     expect(link).to_be_visible()
-                    expect(link).to_have_attribute("title", "Algorithm 1.1.0")
+                page.locator("#library > summary").click()
                 expect(page.locator("#analysed-count")).to_have_text("2 analysis results from 1 recording in the library.")
                 notes = page.locator("#analysed-results tbody th .state-cell__note")
                 expect(notes).to_have_text(sorted(LABELS))

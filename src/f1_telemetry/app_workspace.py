@@ -1,33 +1,61 @@
-"""Plain-language findings for the telemetry workspace, read from indexed analysis results.
+"""Where a lap lost time, and its chart data, read from saved analysis results.
 
 Every value shown here is a value the analysis already produced (library index rows,
-the verified ``analysis.json`` corner catalog, ``consistency.json``). This module only
+the verified ``analysis.json`` corner catalog, the traces inside the verified report). This module only
 selects, orders and formats them; it never derives new analysis quantities. Missing
 values stay missing and carry a reason.
 """
 
 from __future__ import annotations
 
+import json
+
 from f1_telemetry.corner_catalog import (
     CornerAssociation, CornerComplex, TrackDefinition, TurnDefinition, format_corner_label,
 )
 
-# Reports generated with fragment navigation carry this marker; older reports do not.
-REPORT_NAVIGATION_MARKER = b'<meta name="f1-report-navigation" content="fragment-v1">'
+REPORT_DATA_START = b'<script id="report-data" type="application/json">'
+REPORT_DATA_END = b"</script>"
+TRACE_CHANNELS = ("lap_number", "speed_kph", "throttle", "brake", "steering", "gear")
 
-CONSISTENCY_MINIMUM_LAPS = 3
 
-EVENT_METRICS = (
-    # metric key in driving events / corner summaries, plain label, unit kind
-    ("braking_start_distance", "Braking starts at", "distance"),
-    ("braking_end_distance", "Braking ends at", "distance"),
-    ("braking_distance", "Braking distance", "distance"),
-    ("peak_brake", "Peak brake input", "input"),
-    ("minimum_speed_distance", "Minimum speed at", "distance"),
-    ("minimum_speed_kph", "Minimum speed", "speed"),
-    ("throttle_reapplication_distance", "Full throttle again at", "distance"),
-    ("coast_distance", "Coasting distance", "distance"),
-)
+def _from_above(point, forward):
+    """A stored map point in the game's own axes (east right, south down), so circuits look as on a map."""
+    (x, y), (east, south) = point, forward
+    return [x * south + y * east, y * south - x * east]
+
+
+def chart_data(report, lap, selected_track=None, forward=None):
+    """The stored traces of one compared lap and its reference, or None if the report holds none.
+
+    ``report`` is the verified ``report.html``: every report version embeds its traces as JSON (with
+    ``<`` escaped), so results saved by any version draw the same charts. Values are passed on unchanged.
+    """
+    start = report.find(REPORT_DATA_START)
+    end = report.find(REPORT_DATA_END, start)
+    if start < 0 or end < 0:
+        return None
+    try:
+        payload = json.loads(report[start + len(REPORT_DATA_START):end])
+        traces = payload["traces"]
+        comparison = next((item for item in traces["comparisons"] if item["lap_number"] == lap), None)
+        if comparison is None:
+            return None
+        data = {
+            "distance_m": traces["distance_m"],
+            "reference": {key: traces["reference"][key] for key in TRACE_CHANNELS},
+            "comparison": {key: comparison[key] for key in (*TRACE_CHANNELS, "delta_s")},
+        }
+        lines = {item["lap_number"]: item for item in (payload.get("motion") or {}).get("positions", ())}
+        line = lines.get(data["reference"]["lap_number"])
+        data["line"] = None if line is None or forward is None else {
+            "points": [None if point is None else _from_above(point, forward) for point in line["points"]],
+            "break_before": line["break_before"]}
+    except (KeyError, TypeError, ValueError):
+        return None
+    data["turns"] = [{"number": turn["number"], "apex_m": turn["apex_distance_m"]}
+                     for turn in (selected_track or {}).get("turns", ())]
+    return data
 
 
 def seconds(value, signed=False):
@@ -39,26 +67,28 @@ def seconds(value, signed=False):
     return f"{value:+.3f} s".replace("-", "\u2212")
 
 
+def _whole(value, unit):
+    """A signed whole number; a difference that rounds away reads 0, not -0."""
+    return f"{round(value):+d}{unit}" if round(value) else f"0{unit}"
+
+
 def metres(value, signed=False):
     if value is None:
         return None
-    return f"{value:+.1f} m" if signed else f"{value:.1f} m"
+    return _whole(value, " m") if signed else f"{value:.0f} m"
 
 
 def speed(value, signed=False):
     if value is None:
         return None
-    return f"{value:+.1f} km/h" if signed else f"{value:.1f} km/h"
+    return _whole(value, " km/h") if signed else f"{value:.0f} km/h"
 
 
 def pedal(value, signed=False):
-    """Pedal input as the analysis stores it: 0 (none) to 1 (full)."""
+    """Pedal input, stored as 0 (none) to 1 (full), as a percentage."""
     if value is None:
         return None
-    return f"{value:+.3f}" if signed else f"{value:.3f}"
-
-
-UNIT_FORMATS = {"distance": metres, "speed": speed, "input": pedal, "time": seconds}
+    return _whole(value * 100, "%") if signed else f"{value * 100:.0f}%"
 
 
 def track_definition(selected_track):
@@ -99,177 +129,78 @@ def _metre_label(region):
     return f"Sector {region['sector']}, {distance_range(region)}"
 
 
-def _missing(reason):
-    return {"value": None, "missing": reason}
+# What a driver can act on, in the order it happens; every other value stays in "All lap data".
+EVENT_FACTS = (("Brake at", "braking_start_distance_m", metres), ("Minimum speed", "minimum_speed_kph", speed),
+               ("Full throttle at", "throttle_reapplication_distance_m", metres))
+AVERAGE_FACTS = (
+    ("Minimum speed", "reference_min_speed_kph", "comparison_min_speed_kph", "minimum_speed_difference_kph", speed),
+    ("Average throttle", "reference_mean_throttle", "comparison_mean_throttle", "mean_throttle_difference", pedal),
+    ("Average brake", "reference_mean_brake", "comparison_mean_brake", "mean_brake_difference", pedal),
+)
+NEUTRAL_OBSERVATIONS = {"event differences below thresholds", "mixed trace difference"}
+# The analysis's own observations, said the way a driver would.
+OBSERVATION_WORDS = {
+    "full throttle occurred later": "later to full throttle", "full throttle occurred earlier": "earlier to full throttle",
+    "braked over a longer distance": "longer braking", "braked over a shorter distance": "shorter braking",
+    "lower average throttle": "less throttle", "higher average brake": "more brake",
+}
 
 
-def _value(text, reason):
-    return {"value": text, "missing": None} if text is not None else _missing(reason)
+def _summary(*observations):
+    """At most two observations as one line, from the first source that says anything."""
+    for labels in observations:
+        useful = [OBSERVATION_WORDS.get(text, text) for text in labels or () if text not in NEUTRAL_OBSERVATIONS]
+        if useful:
+            line = ", ".join(useful[:2])
+            return line[:1].upper() + line[1:]
+    return ""
 
 
-def _strip(region, track_length_m, largest_loss_s):
-    """Where a loss region sits on the lap strip, in percent (display geometry, never a new measurement)."""
-    if not track_length_m or not largest_loss_s:
-        return None
-    start = min(max(region["start_distance_m"] / track_length_m, 0), 1)
-    end = min(max(region["end_distance_m"] / track_length_m, start), 1)
-    return {"x": round(start * 100, 2), "width": round((end - start) * 100, 2),
-            "middle": round((start + end) * 50, 2),
-            "height": round(max(region["time_loss_s"] / largest_loss_s, 0) * 100)}
-
-
-def _region(index, region, track, chart_link, strip=None):
-    label = region_label(region, track)
-    evidence = region.get("evidence") or {}
-    rows = [
-        ("Minimum speed", speed(evidence.get("reference_min_speed_kph")),
-         speed(evidence.get("comparison_min_speed_kph")), speed(evidence.get("minimum_speed_difference_kph"), True)),
-        ("Average throttle input", pedal(evidence.get("reference_mean_throttle")),
-         pedal(evidence.get("comparison_mean_throttle")), pedal(evidence.get("mean_throttle_difference"), True)),
-        ("Average brake input", pedal(evidence.get("reference_mean_brake")),
-         pedal(evidence.get("comparison_mean_brake")), pedal(evidence.get("mean_brake_difference"), True)),
-    ]
-    return {
-        "index": index,
-        "label": label,
-        # A corner name needs the distance beside it; a metre label already is the distance.
-        "named": label != _metre_label(region),
-        "sector": region["sector"],
-        "range": distance_range(region),
-        "loss": seconds(region["time_loss_s"], True),
-        "loss_s": region["time_loss_s"],
-        "observations": list(evidence.get("labels") or ()),
-        "trace_rows": [{"name": name, "reference": ref or "Unavailable", "comparison": comp or "Unavailable",
-                        "difference": diff or "Unavailable"} for name, ref, comp, diff in rows],
-        "chart_link": chart_link,
-        "strip": strip,
-    }
-
-
-def _events(events):
-    if events is None:
-        return {"available": False,
-                "missing": "Driving events are not available because this result has no driving-event data."}
-    by_index = {"reference": {event["event_index"]: event for event in events.get("reference", ())},
-                "comparison": {event["event_index"]: event for event in events.get("comparison", ())}}
-    matches = []
-    for match in events.get("matches", ()):
-        reference = by_index["reference"].get(match["reference_event_index"], {})
-        comparison = by_index["comparison"].get(match["comparison_event_index"], {})
-        rows = []
-        for metric, name, unit in EVENT_METRICS:
-            fmt = UNIT_FORMATS[unit]
-            key = metric if metric.endswith("_kph") or unit == "input" else f"{metric}_m"
-            rows.append({
-                "name": name,
-                "reference": _value(fmt(reference.get(key)), _event_missing(metric)),
-                "comparison": _value(fmt(comparison.get(key)), _event_missing(metric)),
-                "difference": _value(fmt(match["differences"].get(key), True),
-                                     "Not available because at least one lap has no value."),
-            })
-        matches.append({"number": match["match_index"] + 1, "rows": rows,
-                        "observations": list(match.get("evidence_labels") or ())})
-    return {
-        "available": True,
-        "reference_count": len(by_index["reference"]),
-        "comparison_count": len(by_index["comparison"]),
-        "matched_count": len(matches),
-        "unmatched_reference": len(events.get("unmatched_reference_event_indices", ())),
-        "unmatched_comparison": len(events.get("unmatched_comparison_event_indices", ())),
-        "matches": matches,
-    }
-
-
-def _event_missing(metric):
-    if metric == "throttle_reapplication_distance":
-        return "Not available because no sustained full throttle was found before the event window ended."
-    return "Not available because the analysis recorded no value."
-
-
-def _comparison(comparison, track, chart_link, track_length_m=None, largest_loss_s=None):
-    regions = [_region(index, region, track, chart_link(comparison["comparison_lap"], index),
-                       _strip(region, track_length_m, largest_loss_s))
-               for index, region in enumerate(comparison.get("loss_regions") or ())]
-    # Largest loss first; equal losses keep track order (the report's region order).
-    ranked = sorted(regions, key=lambda item: (-item["loss_s"], item["index"]))
-    return {
-        "lap": comparison["comparison_lap"],
-        "reference_lap": comparison["reference_lap"],
-        "official_delta": seconds(comparison["official_delta_s"], True),
-        "regions": ranked,
-        "events": _events(comparison.get("driving_events")),
-    }
-
-
-def _reason(reason, eligible):
-    if reason == "fewer_than_three_eligible_laps":
-        count = "one eligible lap" if eligible == 1 else f"{eligible} eligible laps"
-        return (f"it needs at least {CONSISTENCY_MINIMUM_LAPS} eligible laps and this session has {count}.")
-    if reason == "no_catalog_track":
-        return "this track layout has no corner calibration, so corners are not identified."
-    if reason == "requires_one_complete_event_per_eligible_lap":
-        return "every eligible lap needs exactly one complete braking event at this corner."
-    return f"the analysis reported “{reason}”."
-
-
-def _distribution(distribution, fmt, count):
-    return {"count": count, "median": fmt(distribution["median"]), "mad": fmt(distribution["mad"]),
-            "minimum": fmt(distribution["minimum"]), "maximum": fmt(distribution["maximum"])}
-
-
-def _consistency(document):
-    if document is None:
-        return {"available": False,
-                "missing": "No consistency summary: this result has no consistency data."}
-    laps = document.get("laps") or ()
-    eligible = len(laps)
-    if document.get("status") != "available":
-        return {"available": False, "missing": "No consistency summary: " + _reason(document.get("reason"), eligible)}
-    sectors = [dict(_distribution(value, seconds, eligible), name=f"Sector {number}")
-               for number, value in enumerate(document.get("sector_times_s") or (), 1)]
-    corners = None
-    corner_missing = None
-    if document.get("corner_status") == "available":
-        corners = []
-        for corner in document.get("corners") or ():
-            samples = corner.get("samples") or ()
-            complete = sum(1 for sample in samples if sample.get("event_status") == "complete")
-            item = {"label": f"T{corner['turn_number']} {corner['display_name']}",
-                    "duration": _distribution(corner["duration_s"], seconds, len(samples)),
-                    "complete_events": complete, "laps": len(samples), "metrics": [], "missing": None}
-            if corner.get("event_status") == "available":
-                names = {metric: (name, unit) for metric, name, unit in EVENT_METRICS}
-                for summary in corner.get("event_summaries") or ():
-                    name, unit = names.get(summary["metric"], (summary["metric"], "distance"))
-                    item["metrics"].append(dict(_distribution(summary["distribution"], UNIT_FORMATS[unit],
-                                                              len(samples)), name=name))
-            else:
-                item["missing"] = "Event values not available because " + _reason(corner.get("event_reason"), eligible)
-            corners.append(item)
+def _facts(region, events):
+    """At most three figures: the matched braking event's, else the stretch's averages. Gaps stay None."""
+    match = next((item for item in (events or {}).get("matches", ())
+                  if item["match_index"] == region.get("matched_event_index")), None)
+    if match is not None:
+        reference, comparison = (
+            next((event for event in events.get(side, ()) if event["event_index"] == match[f"{side}_event_index"]), {})
+            for side in ("reference", "comparison"))
+        rows = [(name, fmt(reference.get(key)), fmt(comparison.get(key)), fmt(match["differences"].get(key), True))
+                for name, key, fmt in EVENT_FACTS]
     else:
-        corner_missing = "Corner consistency not available because " + _reason(document.get("corner_reason"), eligible)
-    return {
-        "available": True,
-        "lap_count": eligible,
-        "laps": ", ".join(str(lap["lap_number"]) for lap in laps),
-        "lap_time": _distribution(document["lap_time_s"], seconds, eligible),
-        "sectors": sectors,
-        "corners": corners,
-        "corner_missing": corner_missing,
-    }
+        evidence = region.get("evidence") or {}
+        rows = [(name, fmt(evidence.get(ref)), fmt(evidence.get(comp)), fmt(evidence.get(diff), True))
+                for name, ref, comp, diff, fmt in AVERAGE_FACTS]
+    facts = [dict(zip(("name", "reference", "comparison", "difference"), row)) for row in rows if row[1] or row[2]]
+    return match, facts
 
 
-def findings(comparisons, consistency, selected_track, chart_link, track_length_m=None):
-    """Overview, ranked loss regions and deeper evidence for one result.
+def _comparison(comparison, track):
+    stored = comparison.get("loss_regions") or ()
+    labels = [region_label(region, track) for region in stored]
+    regions = []
+    for index, (region, label) in enumerate(zip(stored, labels)):
+        match, facts = _facts(region, comparison.get("driving_events"))
+        regions.append({
+            "index": index,
+            "start_m": region["start_distance_m"],
+            "end_m": region["end_distance_m"],
+            "label": label,
+            # A corner name can need the distance beside it; a metre label already is the distance.
+            "named": label != _metre_label(region),
+            # Two losses at one corner are told apart by where they are.
+            "repeated": labels.count(label) > 1,
+            "range": distance_range(region),
+            "loss": seconds(region["time_loss_s"], True),
+            "loss_s": region["time_loss_s"],
+            "summary": _summary((match or {}).get("evidence_labels"), (region.get("evidence") or {}).get("labels")),
+            "facts": facts,
+        })
+    # Largest loss first; equal losses keep track order (the report's region order).
+    return {"lap": comparison["comparison_lap"],
+            "regions": sorted(regions, key=lambda item: (-item["loss_s"], item["index"]))}
 
-    ``chart_link(comparison_lap, region_index)`` returns the frame URL that shows a
-    region's chart range, or None when the report cannot be driven from outside.
-    """
+
+def findings(comparisons, selected_track):
+    """Ranked time losses for each compared lap of one result."""
     track = track_definition(selected_track)
-    largest = max((region["time_loss_s"] for comparison in comparisons
-                   for region in comparison.get("loss_regions") or ()), default=None)
-    return {
-        "calibrated": track is not None,
-        "comparisons": [_comparison(comparison, track, chart_link, track_length_m, largest) for comparison in comparisons],
-        "consistency": _consistency(consistency),
-    }
+    return {"calibrated": track is not None, "comparisons": [_comparison(item, track) for item in comparisons]}

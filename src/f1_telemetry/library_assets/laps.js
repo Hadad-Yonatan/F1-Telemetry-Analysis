@@ -1,5 +1,5 @@
 "use strict";
-// Analysis: list analysed recordings, and choose the reference and comparison laps for one.
+// Choose the reference and comparison laps for one recording.
 // Lap times, eligibility and reasons come from the backend; the server validates every choice.
 (() => {
   const get = (id) => document.getElementById(id);
@@ -41,50 +41,6 @@
   // Every result opens in the telemetry workspace (the report with app controls around it).
   const workspaceUrl = (bundleId) => `/workspace/${encodeURIComponent(bundleId)}`;
   const sessionLink = (bundleId, text) => el("a", {href: workspaceUrl(bundleId), text});
-
-  // -- Analysis index: recordings that have a first analysis -----------------------------------
-  const picker = get("lap-picker");
-  if (picker) {
-    const list = get("lap-picker-list"), summary = get("lap-picker-summary");
-    const retry = get("lap-picker-retry");
-    async function loadRecordings() {
-      picker.dataset.state = "loading";
-      list.setAttribute("aria-busy", "true");
-      retry.hidden = true;
-      summary.textContent = "Loading analysed recordings…";
-      try {
-        const {data} = await request("GET", "/api/app/v1/captures");
-        const analysed = data.captures.filter((item) => item.results.length && !item.archived);
-        picker.dataset.state = analysed.length ? "ready" : "empty";
-        summary.textContent = analysed.length
-          ? `${analysed.length} analysed ${analysed.length === 1 ? "recording" : "recordings"}`
-          : "Verify and analyse a Time Trial in Sessions to choose its laps here.";
-        const order = (item) => Number(BigInt(item.created_unix_ns || "0") / 1000000n);
-        analysed.sort((a, b) => order(b) - order(a));
-        list.replaceChildren(...analysed.map((item) => {
-          const name = item.display_name || item.basename;
-          return el("li", {},
-            el("h3", {}, el("span", {className: "recording-list__name", text: name}), item.track ? el("span", {className: "cell-note", text: item.track}) : null),
-            el("ul", {className: "result-links", "aria-label": `Results for ${name}`}, ...item.results.map((result, index) => {
-              // The same laps analysed by two versions are told apart by the version.
-              const repeated = result.label && item.results.filter((other) => other.label === result.label).length > 1;
-              const text = result.label || (item.results.length > 1 ? `Analysis ${index + 1}` : "Open analysis");
-              return el("li", {}, sessionLink(result.bundle_id, repeated ? `${text} · algorithm ${result.algorithm_version}` : text));
-            })),
-            el("a", {className: "btn btn--small", href: `/analysis/${encodeURIComponent(item.id)}`, "aria-label": `Choose laps for ${name}`, text: "Choose laps"}));
-        }));
-      } catch (error) {
-        picker.dataset.state = "error";
-        summary.textContent = `Recordings unavailable. ${error.message}`;
-        retry.hidden = false;
-      } finally {
-        list.setAttribute("aria-busy", "false");
-      }
-    }
-    retry.addEventListener("click", loadRecordings);
-    loadRecordings();
-    return;
-  }
 
   // -- Choosing laps for one recording ---------------------------------------------------------
   const root = get("lap-choice");
@@ -174,7 +130,7 @@
           lap.lap_time ? el("td", {className: "num", text: lap.lap_time})
             : el("td", {className: "num"}, el("span", {className: "unknown", text: "No time"})),
           el("td", {className: "state-cell"},
-            el("span", {className: "state-tag", "data-state": lap.eligible ? "verified" : "invalid", text: lap.eligible ? "Eligible" : "Excluded"}),
+            el("span", {className: "visually-hidden", text: lap.eligible ? "Eligible" : "Excluded: "}),
             lap.eligible ? null : el("span", {className: "state-cell__note", text: lap.explanation})),
           el("td", {className: "lap-table__pick"}, el("label", {}, radio)),
           el("td", {className: "lap-table__pick"}, el("label", {}, box)));
@@ -206,8 +162,7 @@
       selectionLine.textContent = reference === null ? "Choose a reference lap." : "Choose at least one lap to compare with the reference.";
     } else {
       selectionLine.append(`${describe(reference, sorted())}. `);
-      if (existing) selectionLine.append("Already analysed: ", sessionLink(existing.bundle_id, "Open this result"));
-      else selectionLine.append("Not analysed yet.");
+      selectionLine.append(existing ? "Already analysed." : "Not analysed yet.");
     }
     runButton.disabled = !valid || busy();
     runButton.textContent = existing ? "Show result" : "Run analysis";

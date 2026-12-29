@@ -212,6 +212,8 @@ class HtmlReportBrowserTests(unittest.TestCase):
         charts = page.get_by_label("Synchronized telemetry charts")
         self.assertEqual(track_map.get_attribute("data-comparison-lap"), "1")
         self.assertEqual(track_map.locator(".map-comparison").get_attribute("d").count("M"), 2)
+        # Lap 1 runs 4 m to the driver's right of the reference, so it is drawn on the right of it.
+        self.assertRegex(track_map.locator(".map-comparison").get_attribute("d"), r"^ ?M4,")
         track_map.press("ArrowRight")
         self.assertEqual(charts.get_attribute("data-cursor-distance"), "1.000")
         self.assertEqual(track_map.get_attribute("data-cursor-distance"), "1.000")
@@ -224,6 +226,14 @@ class HtmlReportBrowserTests(unittest.TestCase):
         track_map.press("Escape")
         self.assertEqual(track_map.get_attribute("data-range-start"), "0.000")
         self.assertEqual(track_map.get_attribute("data-range-end"), "500.000")
+
+    def test_a_region_link_opens_that_stretch(self) -> None:
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        page.goto(self.report_url + "#comparison=5&region=0")
+        self.assertEqual(page.get_by_role("combobox", name="Comparison lap").input_value(), "5")
+        charts = page.get_by_label("Synchronized telemetry charts")
+        self.assertEqual((charts.get_attribute("data-range-start"), charts.get_attribute("data-range-end")), ("100.000", "350.000"))
 
     def test_track_map_keys_advance_one_sample_on_a_coarse_grid(self) -> None:
         page = self.open_report(url=self.coarse_report_url)
