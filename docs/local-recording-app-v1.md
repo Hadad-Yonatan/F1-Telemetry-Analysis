@@ -174,11 +174,17 @@ Analyse (stage and elapsed), and Index for a session-index rebuild started in
 Settings ("Rebuilding the session index", stage, elapsed and results checked,
 with Cancel rebuild). An operation it does not know is shown as Busy, without a
 Cancel button. When an analysis becomes ready or an index rebuild finishes, the
-server-rendered Analysed sessions list and its count refresh in place from the
+server-rendered "All analysis results" list and its count refresh in place from the
 same page and filters; if that refresh fails the list says it may be out of
 date and offers a reload link.
 
 ## Browser analysis
+
+An unverified recording offers **Verify and analyse**. The page runs the two
+operations one after the other, so it must stay open until analysis has started;
+the panel says so. If the page is left earlier, verification still finishes and
+the row then offers Analyse. Analysis does not start if verification fails, is
+cancelled, or finds no analysable Time Trial. *Verify only* is under More.
 
 A verified, unchanged, single-session Time Trial recording with no library
 result shows Analyse. Unverified recordings say Verify first; other session

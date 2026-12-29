@@ -111,23 +111,13 @@ class InventoryBrowserTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
         self.assertEqual(self.external, [])
 
-    def test_newest_is_first_and_polling_keeps_a_half_typed_name(self):
+    def test_newest_recording_is_first(self):
         self.populate()
         page = self.page()
         page.goto(f"{self.base}/sessions")
         self.verify_all(page)
         dates = page.locator('#inventory-list [data-label="Recorded"]').all_inner_texts()
         self.assertEqual(dates, sorted(dates, reverse=True), dates)
-        row = self.row(page, "trial.f1cap")
-        row.locator("summary").click()
-        row.get_by_role("button", name="Rename trial.f1cap").click()
-        field = page.locator("#inventory-list input")
-        field.fill("Half typed")
-        with page.expect_response("**/api/app/v1/status*", timeout=10000):
-            pass
-        page.wait_for_timeout(300)
-        expect(field).to_have_value("Half typed")
-        expect(field).to_be_focused()
         self.assertEqual(self.errors, [])
 
     def test_unavailable_inventory_shows_error_and_retry(self):

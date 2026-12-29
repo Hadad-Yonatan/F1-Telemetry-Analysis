@@ -66,7 +66,14 @@ refuses that, it falls back to `location.replace("#")`. Clearing happens
 before the scroll because an empty fragment scrolls to the top (Fix 14A:
 links previously landed at the top of the report).
 `workspace.js` replaces only the frame's URL fragment (no reload, no history
-entry) and moves focus to the frame; without it the plain link still works.
+entry); without it the plain link still works. From 1200px the charts sit beside
+the list, so focus stays on the link. On narrower, stacked layouts the page
+scrolls to the charts and focus moves to the frame.
+Each compared lap also has a **strip**: its length drawn to scale with one
+numbered block per loss region, positioned by the stored distances and scaled
+to the largest loss in the result. It is hidden from assistive technology and
+the tab order because the ranked list carries the same information. There is no
+strip when the track length is unknown.
 This is a one-way URL fragment, not a message channel. The page's only action
 on the frame is that navigation (`contentWindow.location.replace`, which
 browsers allow across origins); it never reads or scripts the frame's document,

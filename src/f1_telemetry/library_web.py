@@ -409,7 +409,8 @@ def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
         bundle_id = _id(bundle_id)
         if service.get_artifact(bundle_id, "report.html", manifested_only=True) is None:
             abort(404)
-        response = app.make_response(render_template("report_frame.html", bundle_id=bundle_id))
+        response = app.make_response(render_template("report_frame.html", bundle_id=bundle_id,
+                                                     source_name=session_or_404(bundle_id).summary.capture_basename))
         response.headers["Content-Security-Policy"] = _PAGE_CSP + "; frame-src 'self'"
         return response
 

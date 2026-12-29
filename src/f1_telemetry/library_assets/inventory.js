@@ -28,7 +28,7 @@
     "demo-reset": {plate: "Demo", verb: "Removing", subject: "the synthetic demo data", cancel: null},
     other: {plate: "Busy", verb: "Running", subject: "another operation", cancel: null},
   };
-  let items = [], job = null, chained = null, drawn = "", pollTimer = null, editing = null, loaded = false, recovering = false, recoveryTimer = null;
+  let items = [], job = null, chained = null, drawn = "", pollTimer = null, editing = null, draft = null, loaded = false, recovering = false, recoveryTimer = null;
 
   const el = (tag, attrs = {}, ...children) => {
     const node = document.createElement(tag);
@@ -146,18 +146,18 @@
   function nameCell(item) {
     const head = el("th", {scope: "row", className: "name-cell"});
     if (editing === item.id) {
-      const input = el("input", {type: "text", value: item.display_name || "", maxLength: 120, id: `rename-${item.id}`,
+      const input = el("input", {type: "text", value: draft ?? item.display_name ?? "", maxLength: 120, id: `rename-${item.id}`,
         "aria-label": `Display name for ${item.basename}`, placeholder: item.basename});
       const form = el("form", {className: "rename-form"}, input,
         el("button", {className: "btn btn--primary btn--small", type: "submit", text: "Save"}),
-        el("button", {className: "btn btn--quiet btn--small", type: "button", text: "Cancel", onclick: () => { editing = null; render(); focusAction(item.id, "rename"); }}));
+        el("button", {className: "btn btn--quiet btn--small", type: "button", text: "Cancel", onclick: () => { stopEditing(); render(); focusAction(item.id, "rename"); }}));
       form.addEventListener("submit", (event) => {
         event.preventDefault();
-        mutate(`/api/app/v1/captures/${item.id}/name`, {display_name: input.value}, `Renamed to “${input.value.trim() || item.basename}”.`, () => { editing = null; }, [item.id, "rename"]);
+        mutate(`/api/app/v1/captures/${item.id}/name`, {display_name: input.value}, `Renamed to “${input.value.trim() || item.basename}”.`, stopEditing, [item.id, "rename"]);
       });
-      input.addEventListener("keydown", (event) => { if (event.key === "Escape") { editing = null; render(); focusAction(item.id, "rename"); } });
+      input.addEventListener("keydown", (event) => { if (event.key === "Escape") { stopEditing(); render(); focusAction(item.id, "rename"); } });
+      input.addEventListener("input", () => { draft = input.value; });
       head.append(form);
-      requestAnimationFrame(() => input.focus());
     } else {
       head.append(el("span", {className: "name-cell__title", text: title(item)}));
       if (item.display_name) head.append(el("span", {className: "name-cell__file", text: item.basename}));
@@ -182,7 +182,7 @@
     }
     const menu = el("div", {className: "row-more__menu"});
     if (item.can_verify) menu.append(lock(button("verify", fresh ? "Verify only" : "Verify again", () => begin(item, "verify"))));
-    menu.append(button("rename", "Rename", () => { editing = item.id; render(); }),
+    menu.append(button("rename", "Rename", () => { editing = item.id; draft = null; render(); get(`rename-${item.id}`).focus(); }),
       button("archive", item.archived ? "Unarchive" : "Archive", () => mutate(`/api/app/v1/captures/${item.id}/archive`,
         {archived: !item.archived}, `${item.archived ? "Unarchived" : "Archived"} “${title(item)}”.`, null, null)));
     const more = el("details", {className: "row-more", "data-row": item.id},
@@ -192,15 +192,31 @@
     return cell;
   }
 
-  function focusAction(id, action) {
-    requestAnimationFrame(() => {
-      const row = list.querySelector(`tr[data-id="${id}"]`);
-      let target = row && row.querySelector(`[data-action="${action}"]`);
-      // The action sits in a closed menu: return to the control that opens it.
-      if (target && target.closest("details:not([open])")) target = row.querySelector('[data-action="more"]');
-      if (target) target.focus();
-    });
+  function stopEditing() { editing = null; draft = null; }
+
+  // A rebuilt list puts the reader back where they were: same control, same caret, same open menu.
+  function keepPlace() {
+    const active = list.contains(document.activeElement) ? document.activeElement : null;
+    const row = active && active.closest("tr[data-id]"), open = list.querySelector(".row-more[open]");
+    const id = row && row.dataset.id, action = active && active.dataset.action, openId = open && open.dataset.row;
+    const caret = active && active.id.startsWith("rename-") ? [active.id, active.selectionStart, active.selectionEnd] : null;
+    return () => {
+      const menu = openId && list.querySelector(`.row-more[data-row="${openId}"]`);
+      if (menu) menu.open = true;
+      const input = caret && get(caret[0]);
+      if (input) { input.focus({preventScroll: true}); input.setSelectionRange(caret[1], caret[2]); }
+      else if (id && action) focusNow(id, action);
+    };
   }
+
+  function focusNow(id, action) {
+    const row = list.querySelector(`tr[data-id="${id}"]`);
+    let target = row && row.querySelector(`[data-action="${action}"]`);
+    // The action sits in a closed menu: return to the control that opens it.
+    if (action !== "more" && target && target.closest("details:not([open])")) target = row.querySelector('[data-action="more"]');
+    if (target) target.focus({preventScroll: true});
+  }
+  const focusAction = (id, action) => requestAnimationFrame(() => focusNow(id, action));
 
   function render() {
     if (!loaded) return;
@@ -226,6 +242,7 @@
     filterCount.hidden = !extraFilters;
     filterCount.textContent = `${extraFilters} active`;
     if (unchanged) return;
+    const restore = keepPlace();
     list.replaceChildren();
     list.setAttribute("aria-busy", "false");
     root.dataset.state = items.length ? "ready" : "empty";
@@ -257,6 +274,7 @@
     // Narrow screens stack each row; every value keeps its column name.
     for (const row of body.rows) Array.from(row.cells).forEach((cell, index) => { if (index) cell.dataset.label = labels[index]; });
     list.append(el("div", {className: "table-wrap table-wrap--menus"}, el("table", {className: "inventory-table stack-table"}, head, body)));
+    restore();
   }
 
   function renderJob() {
@@ -282,6 +300,7 @@
     if (job.kind === "verify") {
       parts.push(`${grouped.format(job.records_read || 0)} records`);
       if (typeof job.source_size_bytes === "number") parts.push(`${bytes(job.bytes_read || 0)} of ${bytes(job.source_size_bytes)} read`);
+      if (chained && chained === job.capture_id) parts.push("analysis starts next, keep this page open");
     } else if (job.kind === "rebuild_index" && typeof job.results_total === "number") {
       parts.push(`${grouped.format(job.results_checked || 0)} of ${grouped.format(job.results_total)} results checked`);
     }
@@ -341,11 +360,11 @@
       const data = await request("GET", `/api/app/v1/jobs/${job.id}`);
       job = data.job;
       if (terminal.has(job.state)) {
-        const done = job;
+        const done = job, onCancel = document.activeElement === get("inventory-cancel");
         announce(done);
         job = null;
         await load();
-        if (await analyseNext(done)) return;
+        if (await analyseNext(done, onCancel)) return;
       }
       renderJob();
       render();
@@ -397,17 +416,21 @@
   }
 
   // "Verify and analyse": the second step starts only if verification found an analysable Time Trial.
-  async function analyseNext(done) {
+  async function analyseNext(done, takeFocus = false) {
     const wanted = chained;
     chained = null;
-    if (!wanted || done.kind !== "verify" || done.state !== "completed" || done.capture_id !== wanted || job) return false;
+    if (!wanted || done.kind !== "verify" || done.state !== "completed" || done.capture_id !== wanted) return false;
     const item = items.find((entry) => entry.id === wanted);
-    if (!item || !item.can_analyse) return false;
-    await begin(item, "analyze");
+    if (item && item.integrity !== "verified" && !job) return false; // the row says why
+    if (job || !item || !item.can_analyse) {
+      message.append(" Analysis did not start.", job ? " Another operation is running; choose Analyse when it ends." : "");
+      return false;
+    }
+    await begin(item, "analyze", false, takeFocus);
     return true;
   }
 
-  async function begin(item, action, thenAnalyse = false) {
+  async function begin(item, action, thenAnalyse = false, takeFocus = true) {
     chained = thenAnalyse ? item.id : null;
     errorLine.textContent = "";
     message.textContent = "";
@@ -418,7 +441,8 @@
       if (!job) announce(data.job);
       renderJob();
       render();
-      if (job) { get("inventory-cancel").focus(); schedulePoll(); return; }
+      // Only a press moves focus here: an unprompted jump would let the next key cancel the work.
+      if (job) { if (takeFocus) get("inventory-cancel").focus(); schedulePoll(); return; }
       await load();
       await analyseNext(data.job);
     } catch (error) {
@@ -428,8 +452,13 @@
   }
 
   get("inventory-cancel").addEventListener("click", async () => {
-    if (!job) return;
+    const waiting = chained;
     chained = null;
+    if (!job) {
+      // Pressed between the two steps, while the list reloads.
+      if (waiting) message.textContent = "Cancelled before analysis started. The recording stays verified.";
+      return;
+    }
     errorLine.textContent = "";
     try {
       const data = await request("POST", `/api/app/v1/jobs/${job.id}/stop`, {});

@@ -69,7 +69,7 @@
       <td data-label="Mode">{% if item.mode %}<span>{{ item.mode|replace('-', ' ')|title }}</span>{% else %}Unavailable{% endif %}</td>
       <td class="num" data-label="Team">{{ item.team_id if item.team_id is not none else '—' }}</td>
       <td data-label="Algorithm">{{ item.algorithm_version }}</td>
-      {%- if app_shell %}<td data-label="Charts">{% if item.manifested %}<a href="{{ url_for('workspace_page', bundle_id=item.bundle_id) }}" aria-describedby="track-{{ item.bundle_id }}{% if labels.get(item.bundle_id) %} laps-{{ item.bundle_id }}{% endif %}">Open charts</a>{% else %}Unavailable{% endif %}</td>{% endif %}</tr>
+      {%- if app_shell %}<td data-label="Charts">{% if item.manifested %}<a class="cell-link" href="{{ url_for('workspace_page', bundle_id=item.bundle_id) }}" aria-describedby="track-{{ item.bundle_id }}{% if labels.get(item.bundle_id) %} laps-{{ item.bundle_id }}{% endif %}">Open charts</a>{% else %}Unavailable{% endif %}</td>{% endif %}</tr>
   {% endfor %}</tbody>
 </table></div>
 {% elif result.total %}

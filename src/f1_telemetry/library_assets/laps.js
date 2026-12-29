@@ -65,8 +65,12 @@
           const name = item.display_name || item.basename;
           return el("li", {},
             el("h3", {}, el("span", {className: "recording-list__name", text: name}), item.track ? el("span", {className: "cell-note", text: item.track}) : null),
-            el("ul", {className: "result-links", "aria-label": `Results for ${name}`}, ...item.results.map((result, index) =>
-              el("li", {}, sessionLink(result.bundle_id, result.label || (item.results.length > 1 ? `Analysis ${index + 1}` : "Open analysis"))))),
+            el("ul", {className: "result-links", "aria-label": `Results for ${name}`}, ...item.results.map((result, index) => {
+              // The same laps analysed by two versions are told apart by the version.
+              const repeated = result.label && item.results.filter((other) => other.label === result.label).length > 1;
+              const text = result.label || (item.results.length > 1 ? `Analysis ${index + 1}` : "Open analysis");
+              return el("li", {}, sessionLink(result.bundle_id, repeated ? `${text} · algorithm ${result.algorithm_version}` : text));
+            })),
             el("a", {className: "btn btn--small", href: `/analysis/${encodeURIComponent(item.id)}`, "aria-label": `Choose laps for ${name}`, text: "Choose laps"}));
         }));
       } catch (error) {

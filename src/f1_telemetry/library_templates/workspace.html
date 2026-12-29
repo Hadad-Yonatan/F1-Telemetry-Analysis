@@ -50,12 +50,12 @@
             <rect class="strip__road" x="0" y="38" width="100%" height="4"/>
             {%- for region in lap.regions if region.strip %}
             {%- set height = (region.strip.height * 0.22)|round(1) + 2 %}
-            {%- if region.chart_link %}<a href="{{ region.chart_link }}" target="workspace-report" data-strip-link tabindex="-1">{% endif %}
+            {%- if region.chart_link %}<a href="{{ region.chart_link }}" target="workspace-report" data-strip-link tabindex="-1">{% else %}<g>{% endif %}
             <title>{{ region.label }}: {{ region.loss }}</title>
             <rect class="strip__hit" x="{{ region.strip.x }}%" y="0" width="{{ [region.strip.width, 1]|max }}%" height="42"/>
             <rect class="strip__loss" x="{{ region.strip.x }}%" y="{{ 38 - height }}" width="{{ [region.strip.width, 0.6]|max }}%" height="{{ height }}"/>
             <text class="strip__rank" x="{{ region.strip.middle }}%" y="{{ 35 - height }}" text-anchor="middle">{{ loop.index }}</text>
-            {%- if region.chart_link %}</a>{% endif %}
+            {%- if region.chart_link %}</a>{% else %}</g>{% endif %}
             {%- endfor %}
           </svg></td>{% endif %}
         {%- for number in range(sector_count) %}<td class="num sector-cell" data-sector="{{ number + 1 }}" data-label="Sector {{ number + 1 }}">{{ lap.sectors[number] if number < lap.sectors|length else 'Unavailable' }}</td>{% endfor %}<td class="num" data-delta>{{ lap.delta }}</td></tr>
