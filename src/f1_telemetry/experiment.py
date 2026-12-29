@@ -48,14 +48,16 @@ def render_experiment_html(document: dict) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Controlled setup experiment</title>
 <style>
-body{{max-width:74rem;margin:2rem auto;padding:0 1rem;font:1rem/1.5 system-ui,sans-serif;color:#172035;background:#f7f8fa;font-variant-numeric:tabular-nums}}
+:root{{color-scheme:light dark;--ground:#edf1ee;--surface:#fff;--line:#cbd5d0;--ink:#14262b;--ink-2:#4a5c60;--accent:#00573c}}
+@media(prefers-color-scheme:dark){{:root{{--ground:#101a1c;--surface:#18262a;--line:#2c3d42;--ink:#edf4f2;--ink-2:#a9bab9;--accent:#7fd6b0}}}}
+body{{max-width:74rem;margin:2rem auto;padding:0 1rem;font:1rem/1.5 system-ui,sans-serif;color:var(--ink);background:var(--ground);font-variant-numeric:tabular-nums}}
 h1,h2{{line-height:1.2;text-wrap:balance}}p,li{{max-width:70ch;overflow-wrap:anywhere}}
-.table{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;background:#fff}}
-th,td{{padding:.5rem .65rem;text-align:right;border-bottom:1px solid #b6c0d0}}th:first-child{{text-align:left}}
-caption{{font-weight:700;text-align:left;padding:.5rem 0}}thead th{{background:#dbe4f3}}
-a{{color:#143b71;text-underline-offset:.2em}}a:hover{{text-decoration-thickness:.15em}}
-:focus-visible{{outline:2px solid #143b71;outline-offset:2px}}
-@media(max-width:40rem){{body{{margin-block:1.25rem}}th,td{{padding:.45rem .5rem}}}}
+.table{{overflow-x:auto;border-radius:10px;background:var(--surface)}}table{{border-collapse:collapse;width:100%}}
+th,td{{padding:.65rem .85rem;text-align:right;border-bottom:1px solid var(--line)}}th:first-child{{text-align:left}}
+caption{{font-weight:700;text-align:left;padding:.75rem .85rem}}thead th{{color:var(--ink-2);font-size:.875rem;font-weight:600}}
+a{{color:var(--accent);text-underline-offset:.2em}}a:hover{{text-decoration-thickness:2px}}
+:focus-visible{{outline:3px solid var(--accent);outline-offset:2px}}
+@media(max-width:40rem){{body{{margin-block:1.25rem}}}}
 </style></head><body><main>
 <h1>Controlled setup experiment</h1>
 <p>Control: {control} · Candidate: {candidate} · Method {document["method_version"]}</p>

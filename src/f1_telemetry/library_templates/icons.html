@@ -1,0 +1,11 @@
+{#- One drawn icon set: 24px grid, 1.75 stroke, always beside a text label. #}
+{%- macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+{%- if name == "record" %}<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>
+{%- elif name == "sessions" %}<path d="M4 6h16M4 12h16M4 18h10"/>
+{%- elif name == "analysis" %}<path d="M3 20h18M4 15l4-7 4 5 3-9 5 11"/>
+{%- elif name == "settings" %}<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>
+{%- elif name == "experiments" %}<path d="M7 4v16M17 4v16M3 9h8M13 15h8"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}

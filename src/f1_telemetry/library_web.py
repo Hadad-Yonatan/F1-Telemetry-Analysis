@@ -128,14 +128,77 @@ def _artifact_bytes(entry: ArtifactEntry, name: str) -> bytes:
     return raw
 
 
+def format_lap_time(milliseconds) -> str:
+    # An unfinished lap is stored with a zero time: that is a missing time, not 0:00.000.
+    if not milliseconds:
+        return "No time"
+    minutes, remainder = divmod(int(milliseconds), 60_000)
+    return f"{minutes}:{remainder / 1000:06.3f}"
+
+
+# Detail pages: stored values in words and units. The full record stays available behind "Stored values".
+def _measure(value, digits, unit=""):
+    return None if value is None else f"{value:.{digits}f}{unit}"
+
+
+def _yes(value):
+    return None if value is None else "Yes" if value else "No"
+
+
+def _lap_facts(lap):
+    details = lap.details
+    sectors = details.get("sector_times_ms") or ()
+    return [
+        ("Official time", format_lap_time(lap.official_lap_time_ms)),
+        *((f"Sector {number}", format_lap_time(value)) for number, value in enumerate(sectors, 1)),
+        ("Used for comparison", _yes(lap.eligible)),
+        ("Status", str(details.get("reason") or "Unavailable").capitalize()),
+        ("Marked valid by the game", _yes(details.get("officially_valid"))),
+        ("Complete lap", _yes(details.get("structurally_complete"))),
+        ("Setup", f"Setup {lap.setup_fingerprint[:12]}" if lap.setup_fingerprint else None),
+    ]
+
+
+def _region_facts(region):
+    evidence = region.get("evidence") or {}
+    facts = [
+        ("Lap distance", f"{region['start_distance_m']:.0f}–{region['end_distance_m']:.0f} m"),
+        ("Sector", region["sector"]),
+        ("Time lost", f"{region['time_loss_s']:+.3f} s"),
+    ]
+    for key, label, digits, unit in (("min_speed_kph", "minimum speed", 1, " km/h"),
+                                     ("mean_throttle", "average throttle (0 to 1)", 3, ""),
+                                     ("mean_brake", "average brake (0 to 1)", 3, "")):
+        facts += [(f"{role} {label}", _measure(evidence.get(f"{role.lower()}_{key}"), digits, unit))
+                  for role in ("Reference", "Comparison")]
+    labels = evidence.get("labels") or ()
+    return facts + [("Observed in the telemetry", "; ".join(labels).capitalize() if labels else "Nothing further")]
+
+
+def _corner_facts(corner):
+    return [("Name", corner["display_name"]), ("Direction", str(corner["direction"]).capitalize()),
+            ("Entry", _measure(corner["entry_distance_m"], 0, " m")),
+            ("Apex", _measure(corner["apex_distance_m"], 0, " m")),
+            ("Exit", _measure(corner["exit_distance_m"], 0, " m"))]
+
+
+def _setup_facts(setup):
+    return [(key.replace("_", " ").capitalize(), f"{value:.6g}" if isinstance(value, float) else value)
+            for key, value in setup.items()]
+
+
 def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
     service = LibraryService(Path(database).absolute())
     app = Flask(__name__, template_folder="library_templates", static_folder="library_assets")
     app.jinja_env.filters["capture_date"] = _capture_date
+    app.jinja_env.filters["lap_time"] = format_lap_time
     app.jinja_env.globals["database_path"] = str(service.database)
 
     def api(data, **extra):
         return jsonify(schema_version=1, data=data, **extra)
+
+    def back_to(session):
+        return url_for("session_page", bundle_id=session.summary.bundle_id), "Back to session"
 
     def session_or_404(bundle_id: str):
         session = service.get_session(_id(bundle_id))
@@ -207,7 +270,9 @@ def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
             abort(404)
         if request.path.startswith("/api/"):
             return api(asdict(lap))
-        return render_template("detail.html", title=f"Lap {number}", data=asdict(lap), session=session.summary)
+        return render_template(
+            "detail.html", title=f"Lap {number}", data=asdict(lap), facts=_lap_facts(lap), back=back_to(session),
+            link=(url_for("setup_detail", fingerprint=lap.setup_fingerprint), "View setup") if lap.setup_fingerprint else None)
 
     @app.get("/api/v1/sessions/<bundle_id>/comparisons/<int:number>")
     @app.get("/sessions/<bundle_id>/comparisons/<int:number>")
@@ -233,7 +298,9 @@ def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
             abort(404)
         if request.path.startswith("/api/"):
             return api(regions[index])
-        return render_template("detail.html", title=f"Loss region {index + 1}", data=regions[index], session=session.summary)
+        return render_template(
+            "detail.html", title=f"Loss region {index + 1}", data=regions[index], facts=_region_facts(regions[index]),
+            back=(url_for("comparison_detail", bundle_id=bundle_id, number=number), f"Back to lap {number} comparison"))
 
     @app.get("/api/v1/sessions/<bundle_id>/corners/<turn_id>")
     @app.get("/sessions/<bundle_id>/corners/<turn_id>")
@@ -244,7 +311,8 @@ def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
             abort(404)
         if request.path.startswith("/api/"):
             return api(corner)
-        return render_template("detail.html", title=f"Turn {corner['number']}", data=corner, session=session.summary)
+        return render_template("detail.html", title=f"Turn {corner['number']}", data=corner,
+                               facts=_corner_facts(corner), back=back_to(session))
 
     @app.get("/api/v1/setups/<fingerprint>")
     @app.get("/setups/<fingerprint>")
@@ -254,7 +322,8 @@ def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
             abort(404)
         if request.path.startswith("/api/"):
             return api({"fingerprint": fingerprint, "values": setup})
-        return render_template("detail.html", title="Setup details", data=setup, fingerprint=fingerprint)
+        return render_template("detail.html", title="Setup details", data=setup, facts=_setup_facts(setup),
+                               fingerprint=fingerprint)
 
     @app.get("/api/v1/bundles")
     @app.get("/api/v1/sessions")
@@ -340,7 +409,8 @@ def create_app(database: str | Path, *, sessions_path: str = "/") -> Flask:
         bundle_id = _id(bundle_id)
         if service.get_artifact(bundle_id, "report.html", manifested_only=True) is None:
             abort(404)
-        response = app.make_response(render_template("report_frame.html", bundle_id=bundle_id))
+        response = app.make_response(render_template("report_frame.html", bundle_id=bundle_id,
+                                                     source_name=session_or_404(bundle_id).summary.capture_basename))
         response.headers["Content-Security-Policy"] = _PAGE_CSP + "; frame-src 'self'"
         return response
 

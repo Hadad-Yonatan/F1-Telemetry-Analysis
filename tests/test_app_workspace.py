@@ -31,8 +31,8 @@ class Page(HTMLParser):
         if tag == "tr" and "data-lap" in attrs:
             self._row = {"lap": int(attrs["data-lap"]), "role": attrs["data-role"], "cells": []}
             self.rows.append(self._row)
-        elif tag in ("th", "td") and self._row is not None:
-            self._cell = []
+        elif tag in ("th", "td") and self._row is not None and "strip-cell" not in attrs.get("class", ""):
+            self._cell = []  # the lap strip is a hidden picture of the ranked list, checked in test_app_lap_strip
 
     def handle_endtag(self, tag):
         if tag in ("th", "td") and self._cell is not None:
@@ -105,15 +105,16 @@ class WorkspaceTests(WorkspaceCase):
         times = {lap["lap_number"]: lap["official_lap_time_ms"] for lap in document["lap_eligibility"]}
         reference = document["selected_reference_lap"]
         expected = [{"lap": reference, "role": "reference", "cells": [f"Lap {reference} Reference",
-                                                                      lap_time(times[reference]), "—"]}]
+                                                                      lap_time(times[reference]), "—", "—", "—", "—"]}]
         for comparison in document["comparisons"]:
             lap = comparison["comparison_lap"]
             self.assertEqual(comparison["reference_lap"], reference)
             expected.append({"lap": lap, "role": "comparison", "cells": [
-                f"Lap {lap} Compared", lap_time(times[lap]), f"{comparison['official_delta_s']:+.3f} s"]})
+                f"Lap {lap} Compared", lap_time(times[lap]),
+                *(f"{value:+.3f} s" for value in comparison["sector_deltas_s"]), f"{comparison['official_delta_s']:+.3f} s"]})
         self.assertEqual(page.rows, expected)
         # The default analysis: the fastest valid lap (2, 3.000 s) against the other valid laps.
-        self.assertEqual([row["cells"][1:] for row in page.rows],
+        self.assertEqual([[row["cells"][1], row["cells"][-1]] for row in page.rows],
                          [["0:03.000", "—"], ["0:03.200", "+0.200 s"], ["0:03.100", "+0.100 s"]])
         facts = page.find("section", id="workspace-facts")[0]
         self.assertEqual((facts["data-reference-lap"], facts["data-comparison-laps"]), ("2", "1,3"))
@@ -181,7 +182,7 @@ class WorkspaceTests(WorkspaceCase):
         self.assertNotEqual(final["bundle_id"], default_id)
         response, page = self.workspace(final["bundle_id"])
         self.assertEqual([(row["lap"], row["role"]) for row in page.rows], [(3, "reference"), (1, "comparison")])
-        self.assertEqual(page.rows[1]["cells"][2], f"{self.document(final['bundle_id'])['comparisons'][0]['official_delta_s']:+.3f} s")
+        self.assertEqual(page.rows[1]["cells"][-1], f"{self.document(final['bundle_id'])['comparisons'][0]['official_delta_s']:+.3f} s")
         self.assertIn(f"/analysis/{capture_id}?reference=3&amp;compare=1", response.text)
 
     def test_result_without_an_app_recording_has_no_lap_change(self):

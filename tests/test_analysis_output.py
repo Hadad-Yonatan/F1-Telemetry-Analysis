@@ -485,9 +485,8 @@ class AnalysisSelectionTests(unittest.TestCase):
         for name in (
             "report.css",
             "report.js",
-            "AtkinsonHyperlegible-Regular.woff2",
-            "AtkinsonHyperlegible-Bold.woff2",
-            "AtkinsonHyperlegible-OFL.txt",
+            "overpass-latin.woff2",
+            "Overpass-OFL.txt",
         ):
             self.assertGreater(len(asset_root.joinpath(name).read_bytes()), 0)
 

@@ -148,8 +148,10 @@ class LapSelectionBrowserTests(unittest.TestCase):
         expect(page.locator("#lap-results li .tag")).to_have_text("Default")
         self.screenshot(page, "laps-default")
         page.goto(self.base + "/analysis")
-        link = page.locator("#lap-picker-list a")
-        expect(link).to_have_text("monza-hotlap.f1cap")
+        expect(page.locator("#lap-picker-list h3")).to_contain_text("monza-hotlap.f1cap")
+        # Each result opens its charts directly; choosing other laps is a separate link.
+        expect(page.locator("#lap-picker-list .result-links a")).to_have_attribute("href", re.compile(r"^/workspace/[0-9a-f]{64}$"))
+        link = page.get_by_role("link", name="Choose laps for monza-hotlap.f1cap")
         self.assertEqual(page.locator("main :is(button, form, input, select):visible").count(), 0)
         link.click()
         expect(page.locator("#lap-choice")).to_have_attribute("data-state", "ready")

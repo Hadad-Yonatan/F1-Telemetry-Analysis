@@ -78,7 +78,9 @@ class AppBrowserTests(unittest.TestCase):
         other = self.context.new_page()
         other.goto(self.base)
         expect(other.get_by_role("status")).to_have_text("Recording")
-        expect(other.get_by_role("button", name="Start recording")).to_be_disabled()
+        # Stopping is the only action while a recording runs, in every tab; focus follows it.
+        expect(other.get_by_role("button", name="Start recording")).to_have_count(0)
+        expect(other.get_by_role("button", name="Stop", exact=True)).to_be_enabled()
         job = self.runtime.status()
         page.reload()
         expect(page.get_by_role("status")).to_have_text("Recording")

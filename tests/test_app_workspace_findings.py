@@ -92,10 +92,10 @@ class WorkspaceFindingsTests(WorkspaceCase):
         page, document = self.tree(bundle_id), self.document(bundle_id)
         reference = document["selected_reference_lap"]
         # Sector differences: the bundle's official sector deltas, one row per compared lap.
-        sectors = page.one("table", id="workspace-sectors").cells()
-        self.assertEqual(sectors[0], ["Lap", "Sector 1", "Sector 2", "Sector 3"])
-        self.assertEqual(sectors[1:], [[f"Lap {item['comparison_lap']}", *(f"{value:+.3f} s" for value in item["sector_deltas_s"])]
-                                       for item in document["comparisons"]])
+        for item in document["comparisons"]:
+            row = page.one("tr", data_lap=str(item["comparison_lap"]))
+            self.assertEqual([(cell.attrs["data-sector"], cell.text) for cell in row.all("td", data_sector=True)],
+                             [(str(number), f"{value:+.3f} s") for number, value in enumerate(item["sector_deltas_s"], 1)])
         for comparison in document["comparisons"]:
             lap = comparison["comparison_lap"]
             section = page.one("section", data_comparison_lap=str(lap))

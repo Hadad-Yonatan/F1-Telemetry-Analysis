@@ -82,7 +82,8 @@ class InventoryBrowserTests(unittest.TestCase):
     def verify_all(self, page):
         for name in ("analysed.f1cap", "trial.f1cap", "two.f1cap"):
             row = self.row(page, name)
-            row.get_by_role("button", name="Verify").click()
+            row.locator("summary").click()
+            row.get_by_role("button", name="Verify only").click()
             expect(page.locator("#inventory-message")).not_to_be_empty(timeout=10000)
             expect(row.locator(".state-tag").first).not_to_have_text("Verifying", timeout=10000)
             page.locator("#inventory-message").evaluate("node => node.textContent = ''")
@@ -109,6 +110,15 @@ class InventoryBrowserTests(unittest.TestCase):
                 self.screenshot(page, "empty")
         self.assertEqual(self.errors, [])
         self.assertEqual(self.external, [])
+
+    def test_newest_recording_is_first(self):
+        self.populate()
+        page = self.page()
+        page.goto(f"{self.base}/sessions")
+        self.verify_all(page)
+        dates = page.locator('#inventory-list [data-label="Recorded"]').all_inner_texts()
+        self.assertEqual(dates, sorted(dates, reverse=True), dates)
+        self.assertEqual(self.errors, [])
 
     def test_unavailable_inventory_shows_error_and_retry(self):
         page = self.page()
@@ -150,7 +160,7 @@ class InventoryBrowserTests(unittest.TestCase):
         expect(page.locator("#inventory-list")).to_contain_text("No recordings match these filters.")
         page.locator("#inventory-list").get_by_role("button", name="Clear filters").click()
         expect(page.locator("#inventory-list tbody tr")).to_have_count(3)
-        track = self.row(page, "trial.f1cap").locator("td").nth(2).inner_text()
+        track = self.row(page, "trial.f1cap").locator("[data-track]").inner_text()
         page.get_by_label("Track", exact=True).select_option(track)
         expect(page.locator("#inventory-list tbody tr")).to_have_count(1)
         page.get_by_label("Track", exact=True).select_option("unknown")
@@ -159,6 +169,7 @@ class InventoryBrowserTests(unittest.TestCase):
         self.screenshot(page, "data")
 
         # Rename by keyboard; the raw file name stays visible and unchanged.
+        self.row(page, "trial.f1cap").locator("summary").click()
         page.get_by_role("button", name="Rename trial.f1cap").focus()
         page.keyboard.press("Enter")
         field = page.get_by_label("Display name for trial.f1cap")
@@ -183,12 +194,14 @@ class InventoryBrowserTests(unittest.TestCase):
         page.set_viewport_size({"width": 1440, "height": 900})
 
         # Archive hides the row from the default view; unarchive restores it.
+        self.row(page, "two.f1cap").locator("summary").click()
         self.row(page, "two.f1cap").get_by_role("button", name="Archive").click()
         expect(page.locator("#inventory-list tbody tr")).to_have_count(2)
         expect(page.locator("#inventory-summary")).to_have_text("2 recordings · 1 archived.")
         page.get_by_label("Show", exact=True).select_option("archived")
         expect(page.locator("#inventory-list tbody tr")).to_have_count(1)
         self.screenshot(page, "filtered")
+        self.row(page, "two.f1cap").locator("summary").click()
         self.row(page, "two.f1cap").get_by_role("button", name="Unarchive").click()
         expect(page.locator("#inventory-list")).to_contain_text("No recordings match these filters.")
         page.get_by_label("Show", exact=True).select_option("active")
@@ -216,7 +229,8 @@ class InventoryBrowserTests(unittest.TestCase):
         page = self.page()
         page.goto(f"{self.base}/sessions")
         with patch.object(app_inventory, "inspect_capture", side_effect=slow):
-            self.row(page, "trial.f1cap").get_by_role("button", name="Verify").click()
+            self.row(page, "trial.f1cap").locator("summary").click()
+            self.row(page, "trial.f1cap").get_by_role("button", name="Verify only").click()
             panel = page.locator("#inventory-job")
             expect(panel).to_be_visible()
             expect(page.locator("#inventory-job-title")).to_have_text("Verifying trial.f1cap")
@@ -243,7 +257,8 @@ class InventoryBrowserTests(unittest.TestCase):
             expect(page.locator("#inventory-job")).to_be_hidden(timeout=10000)
             expect(page.locator("#inventory-message")).to_contain_text("Cancelled. Nothing from this run was saved.")
             expect(self.row(page, "trial.f1cap").locator(".state-tag").first).to_have_text("Unverified")
-        self.row(page, "trial.f1cap").get_by_role("button", name="Verify").click()
+        self.row(page, "trial.f1cap").locator("summary").click()
+        self.row(page, "trial.f1cap").get_by_role("button", name="Verify only").click()
         expect(self.row(page, "trial.f1cap").locator(".state-tag").first).to_have_text("Verified", timeout=10000)
         expect(page.locator("#inventory-message")).to_contain_text("Verified: every record and checksum is intact.")
         # The recording strip stays a recording strip.

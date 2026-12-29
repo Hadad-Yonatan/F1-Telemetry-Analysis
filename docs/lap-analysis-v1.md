@@ -179,13 +179,12 @@ byte-identical files.
 
 The HTML renderer receives the same canonical analysis document written to
 `analysis.json`; presentation code does not derive sectors, regions, events,
-evidence, or telemetry deltas. CSS, JavaScript, the Atkinson Hyperlegible
-regular and bold fonts, and the rounded traces are embedded in the file. A
+evidence, or telemetry deltas. CSS, JavaScript, the Overpass font, and the rounded traces are embedded in the file. A
 restrictive content-security policy prevents connections and external
 resources, so the report opens directly with a local-file URL. The bundled
-font files are redistributed under the SIL Open Font License 1.1, included
-with the package as `AtkinsonHyperlegible-OFL.txt`. The typeface is published
-by the [Braille Institute](https://www.brailleinstitute.org/freefont/).
+font is redistributed under the SIL Open Font License 1.1, included with the
+package as `Overpass-OFL.txt`. The typeface is published by the
+[Overpass Project](https://github.com/RedHatOfficial/Overpass).
 
 ## Analysis cache
 

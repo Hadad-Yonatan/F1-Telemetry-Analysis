@@ -60,13 +60,17 @@
 
   function signed(value, digits, suffix = "") {
     const sign = value >= 0 ? "+" : "";
-    return `${sign}${Number(value).toFixed(digits)}${suffix}`;
+    return `${sign}${Number(value).toFixed(digits)}${suffix}`.replace("-", "\u2212");
   }
+
+  // Inside the app the surrounding page already names the recording.
+  if (window.self !== window.top) document.documentElement.classList.add("embedded");
 
   function initializeIdentity() {
     document.getElementById("capture-name").textContent = analysis.capture.basename;
     const selectedTrack = analysis.corner_catalog.selected_track;
     const summary = document.getElementById("session-summary");
+    appendDefinition(summary, "Capture file", analysis.capture.basename);
     appendDefinition(summary, "Track", selectedTrack ? selectedTrack.display_name : `Track ${analysis.session.track_id}`);
     appendDefinition(summary, "Length", `${analysis.session.track_length_m} m`);
     appendDefinition(summary, "Session UID", payload.presentation.session_uid_label);
@@ -153,14 +157,14 @@
   function eventSummary(event) {
     const throttle = event.throttle_reapplication_distance_m === null
       ? "Sustained full throttle not detected"
-      : `Full throttle ${event.throttle_reapplication_distance_m.toFixed(3)} m`;
+      : `Full throttle ${event.throttle_reapplication_distance_m.toFixed(1)} m`;
     return [
-      `Brake ${event.braking_start_distance_m.toFixed(3)}–${event.braking_end_distance_m.toFixed(3)} m`,
-      `distance ${event.braking_distance_m.toFixed(3)} m`,
-      `peak ${event.peak_brake.toFixed(6)}`,
-      `minimum ${event.minimum_speed_kph.toFixed(6)} km/h at ${event.minimum_speed_distance_m.toFixed(3)} m`,
+      `Brake ${event.braking_start_distance_m.toFixed(1)}–${event.braking_end_distance_m.toFixed(1)} m`,
+      `distance ${event.braking_distance_m.toFixed(1)} m`,
+      `peak ${event.peak_brake.toFixed(3)}`,
+      `minimum ${event.minimum_speed_kph.toFixed(1)} km/h at ${event.minimum_speed_distance_m.toFixed(1)} m`,
       throttle,
-      `coast ${event.coast_distance_m.toFixed(3)} m`,
+      `coast ${event.coast_distance_m.toFixed(1)} m`,
     ].join("; ");
   }
 
@@ -189,13 +193,13 @@
     const metrics = document.createElement("dl");
     const evidence = region.evidence;
     [
-      ["Reference minimum speed", `${evidence.reference_min_speed_kph.toFixed(6)} km/h`],
-      ["Comparison minimum speed", `${evidence.comparison_min_speed_kph.toFixed(6)} km/h`],
-      ["Minimum-speed difference", signed(evidence.minimum_speed_difference_kph, 6, " km/h")],
-      ["Reference mean throttle", evidence.reference_mean_throttle.toFixed(6)],
-      ["Comparison mean throttle", evidence.comparison_mean_throttle.toFixed(6)],
-      ["Reference mean brake", evidence.reference_mean_brake.toFixed(6)],
-      ["Comparison mean brake", evidence.comparison_mean_brake.toFixed(6)],
+      ["Reference minimum speed", `${evidence.reference_min_speed_kph.toFixed(1)} km/h`],
+      ["Comparison minimum speed", `${evidence.comparison_min_speed_kph.toFixed(1)} km/h`],
+      ["Minimum-speed difference", signed(evidence.minimum_speed_difference_kph, 1, " km/h")],
+      ["Reference mean throttle", evidence.reference_mean_throttle.toFixed(3)],
+      ["Comparison mean throttle", evidence.comparison_mean_throttle.toFixed(3)],
+      ["Reference mean brake", evidence.reference_mean_brake.toFixed(3)],
+      ["Comparison mean brake", evidence.comparison_mean_brake.toFixed(3)],
     ].forEach(([term, value]) => {
       const dt = document.createElement("dt");
       const dd = document.createElement("dd");
@@ -265,10 +269,13 @@
       title.textContent = `${index + 1}. ${presentation.region_labels[index]}`;
       const meta = document.createElement("span");
       meta.className = "region-meta";
-      meta.textContent = `Sector ${region.sector} · ${region.start_distance_m.toFixed(3)}–${region.end_distance_m.toFixed(3)} m · ${signed(region.time_loss_s, 3, " s")}`;
+      meta.textContent = `Sector ${region.sector} · ${region.start_distance_m.toFixed(0)}–${region.end_distance_m.toFixed(0)} m · ${signed(region.time_loss_s, 3, " s")}`;
       button.append(title, meta);
-      const details = document.createElement("div");
+      const details = document.createElement("details");
       details.className = "region-details";
+      const disclosure = document.createElement("summary");
+      disclosure.textContent = "Trace evidence";
+      details.append(disclosure);
       renderRegionDetails(details, comparison, region);
       item.append(button, details);
       regionList.append(item);
@@ -467,7 +474,7 @@
     }
     motionMap.dataset.cursorDistance = distances[index].toFixed(3);
     document.getElementById("motion-map-label").textContent =
-      `Reference lap ${payload.motion.reference_lap} · Comparison lap ${state.comparisonLap} · ${distances[index].toFixed(3)} m`
+      `Track map: lap ${payload.motion.reference_lap} and lap ${state.comparisonLap}`
       + (markers ? "" : " · No map position at the cursor");
   }
 
@@ -490,23 +497,23 @@
 
   function displayValue(channel, value) {
     if (channel === "gear") return String(value);
-    return Number(value).toFixed(6);
+    return Number(value).toFixed(channel === "speed_kph" ? 1 : 3);
   }
 
   function renderCursorValues() {
     const trace = currentTrace();
     const index = state.cursorIndex;
-    document.getElementById("cursor-distance").textContent = `Cursor: ${distances[index].toFixed(3)} m`;
+    document.getElementById("cursor-distance").textContent = `At ${distances[index].toFixed(0)} m`;
     const body = document.getElementById("cursor-values");
     body.replaceChildren();
     const rows = [
-      ["Elapsed", reference.elapsed_s[index].toFixed(6), trace.elapsed_s[index].toFixed(6), "—"],
-      ["Speed", displayValue("speed_kph", reference.speed_kph[index]), displayValue("speed_kph", trace.speed_kph[index]), "—"],
-      ["Delta", "0.000000", trace.delta_s[index].toFixed(6), trace.delta_s[index].toFixed(6)],
-      ["Throttle", displayValue("throttle", reference.throttle[index]), displayValue("throttle", trace.throttle[index]), "—"],
-      ["Brake", displayValue("brake", reference.brake[index]), displayValue("brake", trace.brake[index]), "—"],
-      ["Steering", displayValue("steering", reference.steering[index]), displayValue("steering", trace.steering[index]), "—"],
-      ["Gear", displayValue("gear", reference.gear[index]), displayValue("gear", trace.gear[index]), "—"],
+      ["Elapsed (s)", reference.elapsed_s[index].toFixed(3), trace.elapsed_s[index].toFixed(3)],
+      ["Delta (s)", "—", signed(trace.delta_s[index], 3)],
+      ["Speed (km/h)", displayValue("speed_kph", reference.speed_kph[index]), displayValue("speed_kph", trace.speed_kph[index])],
+      ["Throttle", displayValue("throttle", reference.throttle[index]), displayValue("throttle", trace.throttle[index])],
+      ["Brake", displayValue("brake", reference.brake[index]), displayValue("brake", trace.brake[index])],
+      ["Steering", displayValue("steering", reference.steering[index]), displayValue("steering", trace.steering[index])],
+      ["Gear", displayValue("gear", reference.gear[index]), displayValue("gear", trace.gear[index])],
     ];
     rows.forEach((values) => {
       const row = document.createElement("tr");

@@ -73,7 +73,8 @@ class AnalysisBrowserTests(unittest.TestCase):
 
     def verify(self, page, name):
         row = self.row(page, name)
-        row.get_by_role("button", name="Verify").click()
+        row.locator("summary").click()
+        row.get_by_role("button", name="Verify only").click()
         expect(row.locator(".state-tag").first).to_have_text("Verified", timeout=10000)
         page.locator("#inventory-message").evaluate("node => node.textContent = ''")
 
@@ -136,6 +137,101 @@ class AnalysisBrowserTests(unittest.TestCase):
         self.analyse_to_ready(page, "monza-hotlap.f1cap")
         self.analyse_to_ready(self.page(390, 844), "suzuka-hotlap.f1cap")
 
+    def test_one_press_verifies_then_analyses_a_new_recording(self):
+        page = self.page(390, 844)
+        row = self.row(page, "monza-hotlap.f1cap")
+        # One filled action per row; the rest waits under More.
+        expect(row.locator(".btn--primary")).to_have_count(1)
+        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        expect(page.locator("#inventory-message").get_by_role("link", name="Open analysis")).to_be_visible(timeout=30000)
+        expect(row.locator(".state-tag").first).to_have_text("Verified")
+        self.assert_clean(page)
+
+    def test_a_recording_that_fails_verification_is_not_analysed(self):
+        path = self.runtime.captures / "monza-hotlap.f1cap"
+        content = bytearray(path.read_bytes())
+        content[len(content) // 2] ^= 0xFF
+        path.write_bytes(content)
+        page = self.page()
+        row = self.row(page, "monza-hotlap.f1cap")
+        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        expect(row.locator(".state-tag").first).to_have_text("Invalid", timeout=10000)
+        expect(page.locator("#inventory-job")).to_be_hidden()
+        self.assertFalse((self.runtime.root / "analysis").exists() and any((self.runtime.root / "analysis").iterdir()))
+        self.assert_clean(page)
+
+    def test_a_half_typed_name_survives_polling_and_the_end_of_a_job(self):
+        page = self.page()
+        self.verify(page, "monza-hotlap.f1cap")
+        self.hold.touch()
+        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Analyse monza-hotlap.f1cap").click()
+        other = self.row(page, "single-lap.f1cap")
+        other.locator("summary").click()
+        other.get_by_role("button", name="Rename single-lap.f1cap").click()
+        field = page.locator("#inventory-list input")
+        expect(field).to_be_focused()
+        page.keyboard.type("Half typed")
+        page.keyboard.press("ArrowLeft")
+        for _ in range(2):
+            with page.expect_response("**/api/app/v1/jobs/*", timeout=10000):
+                pass
+        expect(field).to_have_value("Half typed")
+        self.hold.unlink()
+        expect(page.locator("#inventory-message")).to_contain_text("Analysis ready", timeout=30000)
+        expect(self.row(page, "monza-hotlap.f1cap")).to_contain_text("Open analysis")
+        expect(field).to_have_value("Half typed")
+        expect(field).to_be_focused()
+        self.assertEqual(field.evaluate("node => node.selectionStart"), len("Half type"))
+        self.assert_clean(page)
+
+    def test_a_slow_start_does_not_pull_focus_from_where_the_reader_went(self):
+        page = self.page()
+        expect(self.row(page, "monza-hotlap.f1cap")).to_be_visible()
+        page.evaluate("""() => { const real = window.fetch; window.fetch = async (url, options) => {
+            if (String(url).endsWith("/verify")) await new Promise((done) => setTimeout(done, 1000));
+            return real(url, options); }; }""")
+        row = self.row(page, "monza-hotlap.f1cap")
+        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        search = page.get_by_label("Search recordings", exact=True)
+        search.click()
+        expect(page.get_by_role("button", name="Cancel verification")).to_be_visible(timeout=10000)
+        expect(search).to_be_focused()
+        self.assert_clean(page)
+
+    def test_the_automatic_second_step_never_takes_focus(self):
+        self.hold.touch()
+        page = self.page()
+        self.row(page, "monza-hotlap.f1cap").get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        expect(page.get_by_role("button", name="Cancel verification")).to_be_focused()
+        expect(page.locator("#inventory-job-meta")).to_contain_text("analysis starts next, keep this page open")
+        search = page.get_by_label("Search recordings", exact=True)
+        search.click()
+        page.keyboard.type("mon")
+        expect(page.get_by_role("button", name="Cancel analysis")).to_be_visible(timeout=10000)
+        expect(search).to_be_focused()
+        page.keyboard.press("Space")
+        expect(search).to_have_value("mon ")
+        self.hold.unlink()
+        expect(page.locator("#inventory-message")).to_contain_text("Analysis ready", timeout=30000)
+        self.assert_clean(page)
+
+    def test_cancel_between_the_two_steps_stops_the_analysis(self):
+        page = self.page()
+        expect(self.row(page, "monza-hotlap.f1cap")).to_be_visible()
+        # Slow only the listing that follows verification, to hold the gap between the steps open.
+        page.evaluate("""() => { const real = window.fetch; window.fetch = async (url, options) => {
+            if (String(url).endsWith("/captures")) { document.body.dataset.gap = "1"; await new Promise((done) => setTimeout(done, 1500)); }
+            return real(url, options); }; }""")
+        row = self.row(page, "monza-hotlap.f1cap")
+        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        expect(page.locator("body")).to_have_attribute("data-gap", "1", timeout=10000)
+        page.locator("#inventory-cancel").click()
+        expect(page.locator("#inventory-message")).to_have_text("Cancelled before analysis started. The recording stays verified.")
+        expect(row.locator(".state-tag").first).to_have_text("Verified", timeout=10000)
+        expect(row.get_by_role("button", name="Analyse monza-hotlap.f1cap", exact=True)).to_be_enabled()
+        self.assertFalse((self.runtime.root / "analysis").exists() and any((self.runtime.root / "analysis").iterdir()))
+        self.assert_clean(page)
+
     def test_cancel_returns_the_recording_to_unanalysed(self):
         page = self.page()
         self.verify(page, "monza-hotlap.f1cap")
@@ -187,7 +283,7 @@ class AnalysisBrowserTests(unittest.TestCase):
         expect(practice.get_by_role("button", name="Analyse practice.f1cap")).to_have_count(0)
         unverified = self.row(page, "monza-hotlap.f1cap")
         expect(unverified).to_contain_text("Verify first")
-        expect(unverified.get_by_role("button", name="Analyse monza-hotlap.f1cap")).to_have_count(0)
+        expect(unverified.get_by_role("button", name="Analyse monza-hotlap.f1cap", exact=True)).to_have_count(0)
         self.assert_clean(page)
 
 

@@ -57,7 +57,8 @@ class SessionResultsBrowserTests(unittest.TestCase):
                 page.goto(self.base + "/sessions")
                 row = page.locator("#inventory-list tbody tr", has_text="silverstone.f1cap")
                 if width == 1440:
-                    row.get_by_role("button", name="Verify").click()
+                    row.locator("summary").click()
+                    row.get_by_role("button", name="Verify only").click()
                 links = row.locator(".result-links a")
                 expect(links).to_have_count(2, timeout=15000)
                 # Visible link text names each result's laps; the hover title only adds the algorithm.

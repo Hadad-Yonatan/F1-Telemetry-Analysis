@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · F1 25 Telemetry{% endblock %}
 {% block content %}
-{% if session %}<p class="back-link"><a href="{{ url_for('session_page', bundle_id=session.bundle_id) }}">Back to session</a></p>{% endif %}
-<div class="page-head"><h1>{{ title }}</h1>
-{% if fingerprint %}<p class="lede path"><code>{{ fingerprint }}</code></p>{% endif %}
+<div class="page-head">
+  {% if back %}<p class="crumbs"><a href="{{ back[0] }}">{{ back[1] }}</a></p>{% endif %}
+  <h1>{{ title }}</h1>
+  {% if fingerprint %}<p class="lede path"><code>{{ fingerprint }}</code></p>{% endif %}
 </div>
-<dl class="facts detail-facts">
-{% for key, value in data.items() %}
-  <div><dt>{{ key|replace('_', ' ')|capitalize }}</dt><dd>{% if value is mapping or (value is iterable and value is not string) %}<pre>{{ value|tojson(indent=2) }}</pre>{% elif value is none %}Unavailable{% else %}{{ value }}{% endif %}</dd></div>
+<dl class="facts facts--detail">
+{% for label, value in facts %}
+  <div><dt>{{ label }}</dt><dd>{{ 'Unavailable' if value is none else value }}</dd></div>
 {% endfor %}
 </dl>
+{% if link %}<p class="actions"><a class="btn" href="{{ link[0] }}">{{ link[1] }}</a></p>{% endif %}
+<details class="raw-record"><summary>Stored values</summary><pre>{{ data|tojson(indent=2) }}</pre></details>
 {% endblock %}

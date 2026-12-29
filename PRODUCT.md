@@ -49,8 +49,8 @@ smoothed into advice, or sent anywhere. Unknown stays unknown.
 
 - Stack is fixed: Python, Flask, Jinja templates, plain JavaScript. Reuse the existing
   engine, reports, maps and library; no framework or backend rewrite.
-- Offline runtime: no external fonts, scripts or requests. Bundled Atkinson
-  Hyperlegible (OFL) already ships with the report.
+- Offline runtime: no external fonts, scripts or requests. The bundled
+  Overpass font (OFL) ships with the app and the report.
 - Security contracts must survive every UI change: app CSP, same-Origin + per-instance
   CSRF token on every mutation, strict loopback Host, unique-origin report sandbox,
   one owner process and one operation lease.
@@ -98,12 +98,10 @@ overflow.
 
 ## Decided Visual Direction
 
-Coordinator-approved on 2026-12-02 under the authority the owner delegated for
-in-task design choices (not a personal selection of colours or fonts by the
-owner): the "pit board" direction recorded in `DESIGN.md`; dark primary scheme
-that follows the OS light setting; collapsed session filters in the full app;
-bundled Barlow Condensed and Atkinson Hyperlegible; same-origin scripts on
-full-app pages so recording status is live on every screen.
+The "strip map" direction in `DESIGN.md` (2026-12-29), chosen from three built concepts
+after the owner asked for a full UI redesign. It replaces "pit board". It follows the OS
+light or dark setting, bundles Overpass, and keeps same-origin scripts on full-app pages
+so recording status is live on every screen.
 
 ## Open Decisions
 

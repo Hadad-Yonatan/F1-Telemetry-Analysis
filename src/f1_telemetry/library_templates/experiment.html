@@ -1,31 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Setup experiment · F1 25 Telemetry{% endblock %}
+{% macro number(value) %}{{ ('%.3f'|format(value))|replace('-', '−') if value is not none else '—' }}{% endmacro %}
 {% block content %}
-<p class="back-link"><a href="{{ url_for('experiments') }}">Back to setup experiments</a></p>
 <div class="page-head">
+  <p class="crumbs"><a href="{{ url_for('experiments') }}">Back to setup experiments</a></p>
   <h1>{{ experiment.manifest.control.label }} vs {{ experiment.manifest.candidate.label }}</h1>
-  <p class="lede">Track {{ experiment.track.track_id }} · {{ experiment.track.track_length_m }} m · Method {{ experiment.method_version }}</p>
+  <p class="lede">Track {{ experiment.track.track_id }} · {{ '{:,}'.format(experiment.track.track_length_m) }} m · Method {{ experiment.method_version }}</p>
 </div>
 <p>Numeric associations only. These comparisons do not prescribe setup changes.</p>
-<ul>{% for role in ('control', 'candidate') %}
-  <li>{{ role|capitalize }}: <a href="{{ url_for('session_page', bundle_id=experiment.manifest[role].bundle_id) }}">{{ experiment.manifest[role].label }}</a>
-    · Laps {{ experiment.manifest[role].laps|join(', ') }}</li>
-{% endfor %}</ul>
-<h2>Declared setup differences</h2>
-<ul>{% for change in experiment.setup_changes %}<li>{{ change.field }}: {{ change.control }} → {{ change.candidate }}</li>{% endfor %}</ul>
-<h2>Observed measurements</h2>
-<div class="scroll table-wrap" tabindex="0" role="region" aria-label="Observed setup measurements"><table>
-  <caption>Candidate minus control median (at least three observed laps per group)</caption>
-  <thead><tr><th scope="col">Metric</th><th scope="col">Control count</th><th scope="col">Control median</th>
-  <th scope="col">Control MAD</th><th scope="col">Candidate count</th><th scope="col">Candidate median</th>
-  <th scope="col">Candidate MAD</th><th scope="col">Difference</th></tr></thead>
+<dl class="facts facts--detail">{% for role in ('control', 'candidate') %}
+  <div><dt>{{ role|capitalize }}</dt><dd><a href="{{ url_for('session_page', bundle_id=experiment.manifest[role].bundle_id) }}">{{ experiment.manifest[role].label }}</a>, laps {{ experiment.manifest[role].laps|join(', ') }}</dd></div>
+{% endfor %}</dl>
+<section class="section" aria-labelledby="changes-heading">
+<h2 id="changes-heading">Declared setup differences</h2>
+<dl class="facts facts--detail">{% for change in experiment.setup_changes %}<div><dt>{{ change.field|replace('_', ' ')|capitalize }}</dt><dd>{{ change.control }} → {{ change.candidate }}</dd></div>{% endfor %}</dl>
+</section>
+<section class="section" aria-labelledby="measurements-heading">
+<h2 id="measurements-heading">Observed measurements</h2>
+<div class="table-wrap scroll" tabindex="0" role="region" aria-label="Observed measurements"><table class="numeric-table">
+  <caption>Candidate minus control median</caption>
+  <thead><tr><th scope="col">Metric</th><th scope="col" class="num">Difference</th><th scope="col" class="num">Control median</th>
+  <th scope="col" class="num">Candidate median</th><th scope="col" class="num">Control MAD</th><th scope="col" class="num">Candidate MAD</th>
+  <th scope="col" class="num">Control count</th><th scope="col" class="num">Candidate count</th></tr></thead>
   <tbody>{% for metric in experiment.metrics %}
-    <tr><th scope="row">{{ metric.metric }} ({{ metric.unit }})</th>
-    {% for role in ('control', 'candidate') %}
-      <td>{{ metric[role].count }}</td>
-      {% for field in ('median', 'mad') %}<td>{{ '%.6f'|format(metric[role][field]) if metric[role][field] is not none else '—' }}</td>{% endfor %}
-    {% endfor %}
-    <td>{{ '%.6f'|format(metric.candidate_minus_control) if metric.candidate_minus_control is not none else '—' }}</td></tr>
+    <tr><th scope="row">{{ metric.metric|replace('_', ' ')|replace('.', ' · ')|capitalize }} ({{ metric.unit }})</th>
+    <td class="num" data-label="Difference"><strong>{{ number(metric.candidate_minus_control) }}</strong></td>
+    <td class="num" data-label="Control median">{{ number(metric.control.median) }}</td><td class="num" data-label="Candidate median">{{ number(metric.candidate.median) }}</td>
+    <td class="num" data-label="Control MAD">{{ number(metric.control.mad) }}</td><td class="num" data-label="Candidate MAD">{{ number(metric.candidate.mad) }}</td>
+    <td class="num" data-label="Control count">{{ metric.control.count }}</td><td class="num" data-label="Candidate count">{{ metric.candidate.count }}</td></tr>
   {% endfor %}</tbody>
 </table></div>
+<p class="fine">Each group needs at least three observed laps. MAD is the median absolute deviation. Values are rounded to three decimals; the stored experiment keeps full precision.</p>
+</section>
 {% endblock %}

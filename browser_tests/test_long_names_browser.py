@@ -71,7 +71,7 @@ class LongNameBrowserTests(unittest.TestCase):
         return page
 
     def test_long_file_names_do_not_scroll_horizontally_at_390(self):
-        pages = (("analysis", "/analysis", "#lap-picker-list a"),
+        pages = (("analysis", "/analysis", "#lap-picker-list .recording-list__name"),
                  ("sessions", "/sessions", None),
                  ("laps", f"/analysis/{self.capture_id}", None),
                  ("workspace", f"/workspace/{self.bundle_id}", None))

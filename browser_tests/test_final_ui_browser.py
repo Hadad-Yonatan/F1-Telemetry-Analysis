@@ -214,6 +214,7 @@ class FinalUiBrowserTests(unittest.TestCase):
                  "bundle_id": "e" * 64, "message": "Analysis ready."}
         page.route("**/api/app/v1/captures/*/verify", lambda route: route.fulfill(
             status=200, content_type="application/json", body=json.dumps({"schema_version": 1, "data": {"job": ready}})))
+        page.locator("#inventory-list .row-more > summary").click()
         page.get_by_role("button", name=re.compile("^Verify again")).click()
         expect(page.locator("#analysed-stale")).to_contain_text("This list may be out of date.")
         expect(page.locator("#analysed-stale").get_by_role("link", name="Reload this list")).to_have_attribute("href", "/sessions")

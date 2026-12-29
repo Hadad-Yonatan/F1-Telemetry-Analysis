@@ -285,6 +285,8 @@ class CaptureInventory:
             "session": SESSION_LABELS.get(support) if verified else None,
             "records": row["records"] if verified else None,
             "verified_at": row["verified_at"],
+            # When this app first listed the file: orders recordings that have no verified time yet.
+            "first_seen": row.get("first_seen"),
             "can_verify": not recording and not verifying and not analysing,
         }
 
