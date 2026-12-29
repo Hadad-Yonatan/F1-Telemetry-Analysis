@@ -432,6 +432,7 @@
 
   async function begin(item, action, thenAnalyse = false, takeFocus = true) {
     chained = thenAnalyse ? item.id : null;
+    const pressed = document.activeElement;
     errorLine.textContent = "";
     message.textContent = "";
     try {
@@ -439,10 +440,12 @@
         {request_id: crypto.randomUUID().replaceAll("-", "")});
       job = terminal.has(data.job.state) ? null : data.job;
       if (!job) announce(data.job);
+      // Only a press moves focus here, and only if the reader has not moved on while the app answered:
+      // an unprompted jump would let the next key cancel the work.
+      const stayed = document.activeElement === pressed || document.activeElement === document.body;
       renderJob();
       render();
-      // Only a press moves focus here: an unprompted jump would let the next key cancel the work.
-      if (job) { if (takeFocus) get("inventory-cancel").focus(); schedulePoll(); return; }
+      if (job) { if (takeFocus && stayed) get("inventory-cancel").focus(); schedulePoll(); return; }
       await load();
       await analyseNext(data.job);
     } catch (error) {

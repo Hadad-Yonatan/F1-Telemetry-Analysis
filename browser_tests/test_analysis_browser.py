@@ -184,6 +184,20 @@ class AnalysisBrowserTests(unittest.TestCase):
         self.assertEqual(field.evaluate("node => node.selectionStart"), len("Half type"))
         self.assert_clean(page)
 
+    def test_a_slow_start_does_not_pull_focus_from_where_the_reader_went(self):
+        page = self.page()
+        expect(self.row(page, "monza-hotlap.f1cap")).to_be_visible()
+        page.evaluate("""() => { const real = window.fetch; window.fetch = async (url, options) => {
+            if (String(url).endsWith("/verify")) await new Promise((done) => setTimeout(done, 1000));
+            return real(url, options); }; }""")
+        row = self.row(page, "monza-hotlap.f1cap")
+        row.get_by_role("button", name="Verify and analyse monza-hotlap.f1cap").click()
+        search = page.get_by_label("Search recordings", exact=True)
+        search.click()
+        expect(page.get_by_role("button", name="Cancel verification")).to_be_visible(timeout=10000)
+        expect(search).to_be_focused()
+        self.assert_clean(page)
+
     def test_the_automatic_second_step_never_takes_focus(self):
         self.hold.touch()
         page = self.page()
